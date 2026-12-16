@@ -1,5 +1,7 @@
 # 番映 BanYing
 
+**作者**　[CXR321](https://github.com/CXR321) · [395004472@qq.com](mailto:395004472@qq.com)
+
 在 PICO 上翻看 Windows 弹弹play 片库，把选中的剧集带进曲幕影院。原片和弹幕分开传输，观影时可以随时关闭弹幕，离开电脑也能继续看。
 
 **[下载 Windows 安装包和两个头显应用](https://github.com/CXR321/BanYing/releases/latest)**
