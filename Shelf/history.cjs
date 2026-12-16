@@ -1,0 +1,70 @@
+const fs=require('fs')
+const file='work/history.json'
+let records=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{}
+function resolve(key,lib){
+ if(!/^(?:[a-f0-9]{8}|[a-f0-9-]{36})(:test)?$/.test(key))return
+ const prefix=key.split(':')[0]
+ const matches=lib.filter(x=>x.id.startsWith(prefix))
+ if(matches.length===1)return matches[0].id+(key.endsWith(':test')?':test':'')
+}
+function snapshot(files,lib){
+ const latest={}
+ for(const file of files||[]){
+ const match=file.match(/-([a-f0-9]{8}) (原片|弹幕|弹幕试看)\.[^.]+$/)
+ if(!match)continue
+ const key=match[1]+(match[2]==='弹幕试看'?':test':'')
+ const id=resolve(key,lib)
+ if(!id)continue
+ let r=records[id]
+ if(!key.endsWith(':test')){
+ const x=lib.find(x=>x.id===id)
+ if(x.played>0&&x.duration>0&&x.played>=(r?.at||0))r={at:x.played,sec:Math.round((x.pos||0)*x.duration),total:x.duration}
+ }
+ if(r)latest[key]=r
+ }
+ return {now:Date.now(),latest}
+}
+function ingest(updates,lib){
+ if(!updates)return
+ const next={...records}
+ let dirty=false
+ for(const [key,r] of Object.entries(updates)){
+ const id=resolve(key,lib)
+ if(!id||!r)continue
+ if(!Number.isSafeInteger(r.at)||r.at>Date.now()+300000||!(r.at>(next[id]?.at||0))||!Number.isInteger(r.sec)||r.sec<0||!Number.isInteger(r.total)||r.total<1||r.sec>r.total)continue
+ next[id]={at:r.at,sec:r.sec,total:r.total}
+ dirty=true
+ }
+ if(dirty){
+ fs.writeFileSync(file+'.tmp',JSON.stringify(next))
+ fs.renameSync(file+'.tmp',file)
+ records=next
+ }
+}
+const checkpoint='work/written.json'
+const written=fs.existsSync(checkpoint)?JSON.parse(fs.readFileSync(checkpoint,'utf8')):{}
+function pending(){
+ return Object.fromEntries(Object.entries(records).filter(([id,r])=>!id.includes(':')&&r.at>(written[id]||0)))
+}
+function acknowledge(queue,result){
+ const next={...written}
+ for(const [id,status] of Object.entries(result)){
+ if(queue[id]&&['written','newer-or-equal'].includes(status))next[id]=queue[id].at
+ }
+ fs.writeFileSync(checkpoint+'.tmp',JSON.stringify(next))
+ fs.renameSync(checkpoint+'.tmp',checkpoint)
+ Object.assign(written,next)
+}
+function merge(x){
+ const {path,src,rel,...v}=x
+ const r=records[x.id]
+ v.dm=src.length
+ v.preview=records[x.id+':test']
+ v.sec=Math.round((x.pos||0)*x.duration)
+ v.source='电脑'
+ if(r&&r.at>=x.played){
+ v.source='PICO';v.sec=r.sec;v.duration=r.total;v.pos=r.sec/r.total;v.last=r.at/1000+62135596800
+ }
+ return v
+}
+module.exports={pending,acknowledge,snapshot,merge,ingest,get version(){return Math.max(0,...Object.values(records).map(x=>x.at))}}

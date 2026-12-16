@@ -1,0 +1,172 @@
+const fs=require('fs'),path=require('path'),http=require('http'),{spawn,execFile}=require('child_process'),run=require('util').promisify(execFile)
+process.chdir(__dirname)
+const history=require('./history.cjs')
+const root=JSON.parse(fs.readFileSync('work/config.json','utf8')).player,cache=path.join(root,'Cache'),third=path.join(cache,'ThirdPartyCommentCacheEntity'),ps=process.argv[2],port=38751,token=fs.readFileSync('work/key','utf8').trim()
+let lib=[],jobs=[],active,online=false,target,loading=false,info='',local=[],free=0
+const read=f=>fs.readFileSync(f,'utf8')
+function sources(x,lookup){
+ const out=[],add=(file,shift=0)=>{if(fs.existsSync(file)&&fs.statSync(file).size>260)out.push({file,shift})}
+ add(path.join(cache,'CommentCacheEntity',String(x.eid)))
+ for(let r of [].concat(x.rel||[])){
+ const gm=r.Url?.match(/gamer\.com\.tw\/animeVideo\.php\?sn=(\d+)/)
+ if(gm)add(path.join(third,'gm-'+gm[1]),r.Shift)
+ else if(lookup.has(r.Url))add(lookup.get(r.Url),r.Shift)
+ }
+ return out
+}
+let writing=false,retryAfter=0,dbStatus=''
+async function writeHistory(){
+ if(writing||loading||Date.now()<retryAfter)return
+ if(!JSON.parse(read('work/config.json')).writeback)return
+ const queue=history.pending()
+ if(!Object.keys(queue).length)return
+ try{
+ const fd=fs.openSync(path.join(cache,'dandanplay.litedb'),'r+')
+ fs.closeSync(fd)
+ }catch{dbStatus='弹弹play 退出后写入进度';return}
+ writing=true
+ try{
+ fs.writeFileSync('work/write-queue.json',JSON.stringify(queue))
+ const {stdout}=await run(ps,['-NoProfile','-File','writeback.ps1'],{windowsHide:true})
+ const result=JSON.parse(stdout)
+ history.acknowledge(queue,result)
+ if(Object.keys(result).length<Object.keys(queue).length){
+ dbStatus='部分进度等待匹配';retryAfter=Date.now()+60000
+ }else dbStatus='观看记录已同步'
+ }catch(e){
+ dbStatus='进度等待重试';retryAfter=Date.now()+15000
+ console.error('writeback',e.message)
+ }finally{writing=false}
+}
+async function refresh(){
+ if(loading||writing)return
+ loading=true
+ try{
+ await run(ps,['-NoProfile','-File','index.ps1'],{windowsHide:true})
+ const lookup=new Map(),byCount=new Map()
+ for(let f of (fs.existsSync(third)?fs.readdirSync(third):[]).filter(f=>f.startsWith('b-'))){
+ const file=path.join(third,f),xml=read(file),count=(xml.match(/<Comment /g)||[]).length
+ const time=Date.parse(xml.match(/LastEditTime="([^"]+)/)?.[1])
+ if(count&&time){if(!byCount.has(count))byCount.set(count,[]);byCount.get(count).push({time,file})}
+ }
+ for(let f of (fs.existsSync(path.join(root,'Log'))?fs.readdirSync(path.join(root,'Log')):[]).filter(f=>/^\d+\.txt$/.test(f))){
+ for(let m of read(path.join(root,'Log',f)).matchAll(/^(.{19}) .*?Get comments from provider: (https:\/\/[^ ]*bilibili[^ ]*) Count: (\d+)/gm)){
+ let a=byCount.get(+m[3])?.filter(v=>Math.abs(v.time-Date.parse(m[1]))<=2000)
+ if(a?.length===1)lookup.set(m[2],a[0].file)
+ }}
+ lib=JSON.parse(read('work/library.json')).map(x=>({...x,src:sources(x,lookup)}))
+ info='同步于 '+new Date().toTimeString().slice(0,5)
+ }catch(e){console.error(e.message);info='同步失败，请检查弹弹play 目录'}finally{loading=false}
+}
+const pending=new Map()
+async function comments(x){
+ if(pending.has(x.id))return pending.get(x.id)
+ const task=(async()=>{
+ const src=x.src.filter(s=>fs.existsSync(s.file))
+ if(!src.length)return null
+ const base='work/dm-'+x.id
+ const stamp=JSON.stringify([src,...[...src.map(s=>s.file),'comments.ps1',...['FilterSettings','CommentAppearanceSettings'].map(n=>path.join(root,'Config',n+'.xml'))].map(f=>fs.statSync(f).mtimeMs)])
+ if(!fs.existsSync(base+'.json')||!fs.existsSync(base+'.stamp')||read(base+'.stamp')!==stamp){
+ fs.writeFileSync(base+'.in',JSON.stringify(src))
+ await run(ps,['-NoProfile','-File','comments.ps1',base+'.in',base+'.tmp'],{windowsHide:true,timeout:24000})
+ fs.renameSync(base+'.tmp',base+'.json')
+ fs.writeFileSync(base+'.stamp',stamp)
+ }
+ const file=base+'.json'
+ if(fs.statSync(file).size>15000000)throw Error('弹幕文件过大')
+ const count=JSON.parse(read(file)).rows.length
+ return count?{file,count}:null
+ })()
+ pending.set(x.id,task)
+ try{return await task}finally{pending.delete(x.id)}
+}
+let upload
+async function transfer(j,file,name){
+ if(j.cancel||!online)throw Error('请打开头显番映')
+ if(free<fs.statSync(file).size+100000000)throw Error('头显空间不足')
+ await upload(j,file,name)
+ if(!local.includes(name))local.push(name)
+}
+async function pump(){
+ if(active)return
+ const j=jobs.find(j=>!j.done)
+ if(!j)return
+ active=j
+ const x=j.x
+ try{
+ if(j.cancel)throw Error('已取消')
+ 
+ if(j.mode==='raw'){
+ const stem=Array.from(x.title+' '+x.ep).slice(0,48).join('').replace(/[^\p{L}\p{N} ._-]/gu,'_').trim()+'-'+x.id.slice(0,8)+' 原片'
+ const name=stem+path.extname(x.path)
+ if(!local.includes(name))await transfer(j,x.path,name)
+ const folder=path.dirname(x.path)
+ for(let f of fs.readdirSync(folder)){
+ if(f.toLowerCase().startsWith(x.name.toLowerCase()+'.')&&/\.(ass|ssa|srt|vtt|idx|sub)$/i.test(f)){
+ const suffix=f.slice(x.name.length)
+ if(!local.includes(stem+suffix))await transfer(j,path.join(folder,f),stem+suffix)
+ }}
+ 
+ if(!local.includes(name))throw Error('未找到目标文件')
+ }
+ j.note='同步弹幕'
+ try{
+ if(j.mode==='refresh'||!x.src.length)await refresh()
+ const dm=await comments(lib.find(item=>item.id===x.id)||x)
+ if(dm){
+ if(j.cancel||!online)throw Error()
+ await upload(j,dm.file,x.id.slice(0,8)+'.dm.json')
+ j.note=(j.mode==='raw'?'原片已就绪 · ':'已更新 · ')+dm.count+' 条弹幕'
+ }else j.note=j.mode==='raw'?'原片已就绪 · 电脑暂无弹幕':'暂无新弹幕，保留本地缓存'
+ }catch(e){console.error(e.message);j.note=j.cancel?'已取消':'弹幕同步失败，可重试'}
+ }catch(e){j.note=j.cancel?'已取消':e.message;console.error(e.message)}
+ finally{j.done=true;active=null;pump()}
+}
+const server=http.createServer(async(req,res)=>{
+ try{
+ const u=new URL(req.url,'http://localhost'),p=u.pathname
+ if(p==='/'){return res.writeHead(404).end()}
+ if(req.headers['x-shelf']!==token)return res.writeHead(403).end()
+ if(/^\/img\/[a-f0-9]{32,40}$/i.test(p)){
+ const k=p.slice(5),f=k.length===40?path.join(cache,'Image',k):path.join(cache,'LibraryImage',k+'.jpg')
+ res.setHeader('Content-Type','image/jpeg');return res.end(fs.readFileSync(f))
+ }
+ res.setHeader('Content-Type','application/json')
+ if(p==='/danmaku'){
+ const id=u.searchParams.get('id')
+ if(!/^[a-f0-9]{8}$/.test(id))throw Error()
+ if(u.searchParams.get('force')==='1'||!lib.find(x=>x.id.startsWith(id))?.src.length)await refresh()
+ const matches=lib.filter(x=>x.id.startsWith(id))
+ const dm=matches.length===1&&await comments(matches[0])
+ return res.end(dm?fs.readFileSync(dm.file):'{}')
+ }
+ if(p==='/list')return res.end(JSON.stringify(lib.map(history.merge)))
+ if(req.method==='POST'){
+ if(p==='/sync'){await refresh()}
+ if(p==='/add'){
+ const mode=u.searchParams.get('mode')
+ if(!['raw','refresh'].includes(mode))throw Error()
+ for(const id of u.searchParams.getAll('id').reverse()){
+ let x=lib.find(x=>x.id===id)
+ if(x&&!jobs.some(j=>!j.done&&j.id===id&&j.mode===mode))jobs.unshift({x,id,mode,note:'等待中'})
+ }
+ jobs.sort((a,b)=>Number(!!a.done)-Number(!!b.done));pump()
+ }
+ if(p==='/cancel'){const j=jobs.find(j=>!j.done&&j.id===u.searchParams.get('id')&&j.mode===u.searchParams.get('mode'));if(j){j.cancel=true;j.proc?.kill();if(j!==active){j.done=true;j.note='已取消'}}}
+ }
+ res.end(JSON.stringify({online,info:dbStatus?info+" · "+dbStatus:info,version:history.version,loading,free,local,jobs:jobs.map(({id,mode,note,done})=>({id,mode,note,done}))}))
+ }catch(e){console.error(e.message);res.writeHead(500).end()}
+})
+server.listen(port,'127.0.0.1',async()=>{
+ await writeHistory()
+ setInterval(writeHistory,5000)
+ await refresh()
+ upload=require('./link.cjs')(token,port,(ok,m)=>{
+ online=ok
+ if(m?.progress)history.ingest(m.progress,lib)
+ if(m?.files){local=m.files;free=m.free}
+ if(m?.url==='ping')return history.snapshot(local,lib)
+ })
+ setInterval(()=>{if(!active&&online)refresh()},300000)
+})
+
