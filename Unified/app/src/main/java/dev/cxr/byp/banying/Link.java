@@ -121,9 +121,14 @@ class Link {
  }catch(Exception e){closed=true;Log.e("BanYing","listen "+e);}
  });
  }
- void scan(){
- try(android.database.Cursor c=app.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,new String[]{"_id","_display_name"},"relative_path=? AND is_pending=0",new String[]{DIR},null)){
- if(c!=null){files.clear();while(c.moveToNext())files.put(c.getString(1),ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,c.getLong(0)));}
+ final Map<Long,Long> ownedSizes=new ConcurrentHashMap<>();
+ synchronized void scan(){
+ try(android.database.Cursor c=app.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,new String[]{"_id","_display_name","_size","owner_package_name"},"relative_path=? AND is_pending=0",new String[]{DIR},null)){
+ if(c!=null){files.clear();ownedSizes.clear();while(c.moveToNext()){
+    long num=c.getLong(0);
+    files.put(c.getString(1),ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,num));
+    if(app.getPackageName().equals(c.getString(3)))ownedSizes.put(num,c.getLong(2));
+   }}
  }catch(Exception e){Log.e("BanYing","scan "+e);}
  }
  void close(){closed=true;try{if(server!=null)server.close();for(SSLSocket s:sockets.toArray(new SSLSocket[0]))s.close();}catch(Exception ignored){}pool.shutdownNow();}
@@ -197,7 +202,7 @@ class Link {
  files.put(name,uri);Log.i("BanYing","download complete");
  }catch(Exception e){cr.delete(uri,null,null);throw e;}
  }
- private synchronized void removeVideo(String id,String name)throws IOException{
+ synchronized void removeVideo(String id,String name)throws IOException{
   if(id==null||!id.matches("[a-f0-9]{8}")||name==null||
      !name.matches("(?i).+-"+id+" 原片[.](mp4|mkv|avi|mov|webm|m4v|ts|wmv|flv|m2ts|mts|mpg|mpeg|3gp|ogv)"))throw new IOException();
   Uri uri=files.get(name);

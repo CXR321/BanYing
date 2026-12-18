@@ -1,22 +1,40 @@
 # 番映 · PICO 影院
 
-在 PICO Space Pro 看头显视频、浏览电脑文件，或与朋友进入双人放映室。双人观影时，双方都能从自己的片库选片投屏、换片、暂停和拖动进度。支持语音、指示光点和弹幕。
+在 PICO Space Pro 上用曲幕看视频。一个人可以直接播放头显文件，两个人可以先进房间，再轮流从各自的片库投屏。**只看头显视频或接收朋友的投屏，装一个 APK 就够了。**
 
-## [下载最新版](https://github.com/CXR321/BanYing/releases/latest)
+**[下载头显版 APK](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk)**　·　[下载 Windows 互联服务](https://github.com/CXR321/BanYing/releases/latest/download/BanYing-Setup-x64.exe)　·　[版本记录](https://github.com/CXR321/BanYing/releases)　·　[Agent 下载与校验](#agent-download)
 
-| 文件 | 用途 |
+| 我想做什么 | 需要安装 | 从这里开始 |
+| --- | --- | --- |
+| 看头显里的视频 | 头显装 APK | 首页 → 打开头显视频 |
+| 和朋友一起看 | 两台头显各装 APK | 一起看 → 创建房间 / 加入朋友的房间 |
+| 看电脑里的视频，或下载到头显 | 头显装 APK，自己的 Windows 电脑装互联服务 | 连接电脑 → 首次连接 Windows |
+| 使用弹弹play 的番剧信息和缓存弹幕 | 在电脑互联服务中另外指定弹弹play 目录 | 配对后打开媒体库 |
+
+已验证设备为 **PICO Space Pro**，需要 PICO 空间运行环境、Android API 35 和 arm64-v8a。电脑端支持 Windows 10/11 x64。普通用户无需下载 Source code、克隆仓库或安装开发工具。
+
+## 第一次打开
+
+用头显浏览器下载上面的 [BanYing.apk](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk)，下载完成后打开文件，按系统提示安装。启动「番映」即可选片。没有电脑、没有弹弹play 账号也能使用。
+
+**从公开版升级**　3.5.0 用户可以覆盖安装 3.5.3，已配对的 Windows 服务无需重装。开发预览版和公开版签名不同，遇到签名冲突请先备份，避免卸载时丢失应用数据。
+
+## 两个人一起看
+
+1. 两人都打开「一起看」。一人选「创建房间」，将 8 位房间码私下发给朋友。另一人选「加入朋友的房间」并输入房间码。
+2. 连接后，任意一方从自己的番映窗口选片，点「投到放映室」并确认。另一方无需提前下载同一视频。需要语音时再授予麦克风权限。
+3. 双方都能暂停、继续、拖动进度。想换片就在左侧窗口浏览，确认投屏后才换片。点「收起」隐藏窗口，用控制栏的「番映」重新展开。
+
+| 指示银幕 | 操作 |
 | --- | --- |
-| [BanYing-3.5.0.apk](https://github.com/CXR321/BanYing/releases/download/v3.5.0/BanYing-3.5.0.apk) | 装在头显。单人、双人及电脑片库都在这一个应用中 |
-| [BanYing-Setup-x64.exe](https://github.com/CXR321/BanYing/releases/download/v3.5.0/BanYing-Setup-x64.exe) | 需要串流或下载电脑视频时，在 Windows 10/11 x64 上运行一次。APK 内也有同一份程序 |
-| [SHA256SUMS.txt](https://github.com/CXR321/BanYing/releases/download/v3.5.0/SHA256SUMS.txt) | 核对下载文件的 SHA-256 |
+| 眼手 | 看向目标并长捏，松开结束。短捏唤出菜单 |
+| 左右手柄 | 对准银幕，按住侧握键移动，松开结束 |
+| 头向 | 控制栏选「头向指示 8s」，转头移动光点 |
+| 隐藏好友指示 | 在控制栏点「银幕」，关闭「好友指示」 |
 
-无需下载 GitHub 自动生成的 Source code 压缩包。当前版本在 PICO Space Pro 上验证，依赖 PICO 空间运行环境。Windows 安装程序尚无 Authenticode 签名，请使用本页链接或从官方发布的 APK 导出，核对校验值。
+眼手和手柄共用同一种光点样式。颜色区分自己和朋友。双方使用不同大小或曲率的银幕时，指示仍跟随影片里的位置。
 
-## 只用头显
-
-安装 APK，打开番映。选「打开头显视频」即可单人播放。点「一起看」创建或加入房间，连接后再选片。没有影片也可以等朋友投屏。需要使用语音时再授予麦克风权限。
-
-左侧番映窗口可浏览片库、搜索和选集。点击「投到放映室」并确认后双方一起播放，浏览片库不打断当前影片。点「收起」隐藏片库，用控制栏的「番映」重新展开。房间码需要联网，远程直连成功率取决于双方网络。请只把房间码发给信任的人。
+房间码需要联网。异地直连受双方网络环境影响，连接失败时可查看「其他连接方式」。**房间码**用于邀请朋友，**电脑配对校验码**用于确认自己的两台设备，请勿混用。
 
 ## 第一次连接电脑
 
@@ -37,12 +55,54 @@
 
 不要求弹弹play 收录影片。支持列出 MP4、MKV、MOV、M4V、WebM、AVI、TS、M2TS、MTS、WMV、FLV、MPG、MPEG、3GP 和 OGV。原片不转码，实际播放受头显解码能力和网络带宽限制。未匹配的视频可能没有封面、分集信息或弹幕。下载时还会尝试复制同名外挂字幕，字幕格式的播放支持有差异。
 
+## 管理头显空间
+
+进入「头显」查看下载占用和每个视频的大小。点「删除本地」后，核对文件名和预计释放的空间，再点「确认删除」。断开电脑也可以操作。电脑原片、弹幕和观看记录都会保留。
+
+手动打开的视频只提供「移除记录」，原文件仍在头显里。需要删除原文件时，请使用头显文件管理器。
+
 ## 常见问题
 
 - **自动发现失败**　保持头显配对窗口打开，在电脑端填入头显显示的局域网 IPv4 地址后重试。检查网络隔离和防火墙。请勿将配对或片库端口暴露到公网。
 - **没看到新增文件**　在「电脑文件」点击刷新。连接期间后台也会定时更新。确认视频位于所选目录内，且当前 Windows 用户有权读取该文件。符号链接和目录联接会跳过。
 - **更换共享目录或电脑**　重新打开安装程序并重新配对。新的配对会替换旧连接。程序按当前 Windows 用户安装在 `%LOCALAPPDATA%\BanYingConnect`，可从 Windows 已安装的应用中卸载。卸载前请结束传输。不要分享 work 目录。
 - **旧版本升级**　旧公开版用户可以尝试覆盖安装，先备份重要影片。旧版电脑程序需要停止后再使用新版安装程序。开发预览版使用不同签名，不能直接与公开版互相覆盖。出现签名冲突时不要直接卸载，以免丢失应用数据。
+
+<a id="agent-download"></a>
+## Agent 下载与校验
+
+仓库为 `CXR321/BanYing`。自动化工具可直接读取 [最新发布清单 manifest.json](https://github.com/CXR321/BanYing/releases/latest/download/manifest.json)，不需要 GitHub 账号。清单中的 URL 固定到具体版本，避免下载过程中跨版本。
+
+| 目标 | 最新版固定链接 |
+| --- | --- |
+| PICO 头显，默认下载 | [BanYing.apk](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk) |
+| Windows x64，仅在需要电脑互联时下载 | [BanYing-Setup-x64.exe](https://github.com/CXR321/BanYing/releases/latest/download/BanYing-Setup-x64.exe) |
+| SHA-256 校验表 | [SHA256SUMS.txt](https://github.com/CXR321/BanYing/releases/latest/download/SHA256SUMS.txt) |
+
+下面的 PowerShell 示例下载 APK 并校验，不会安装或运行文件。需要 Windows 安装程序时，将 `$m.apk` 换成 `$m.windows`。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$m = Invoke-RestMethod 'https://github.com/CXR321/BanYing/releases/latest/download/manifest.json'
+$f = $m.apk
+$out = Join-Path $PWD $f.name
+if (Test-Path -LiteralPath $out) { throw "File already exists: $out" }
+Invoke-WebRequest -UseBasicParsing -Uri $f.url -OutFile $out
+if ((Get-Item -LiteralPath $out).Length -ne $f.bytes -or
+    (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash -ne $f.sha256) {
+    throw 'Verification failed. Do not install.'
+}
+Write-Output "Verified $($m.version) $out"
+```
+
+已启用 ADB 的设备可在获得安装授权后执行以下命令。将 `SERIAL` 替换为目标头显序列号。遇到签名冲突时请停止，不要自动卸载。
+
+```sh
+adb -s SERIAL install -r BanYing.apk
+adb -s SERIAL shell am start -n dev.cxr.byp.banying/.Home
+```
+
+公开版 APK 签名证书 SHA-256 为 `928770c82b185302c2cd35a6bbae7ec24713d3da850be75e10f3afe309c59cb2`。可用 Android SDK 的 `apksigner verify --print-certs BanYing.apk` 核对。Windows 安装程序尚无 Authenticode 签名，请从本仓库的 Release 下载并核对校验值。
 
 ## 源码与构建
 
@@ -57,3 +117,7 @@ pwsh -NoProfile -File .\Windows\build.ps1
 ```
 
 Windows 安装程序生成在 `app/src/main/assets/BanYing-Setup-x64.exe`，随后打进 APK。发布版 APK 需自行签名。仓库不含发布私钥、设备证书或用户片库。安装程序包含 Node.js 许可文件。
+
+## 作者与反馈
+
+[CXR321](https://github.com/CXR321) · [395004472@qq.com](mailto:395004472@qq.com) · [提交问题](https://github.com/CXR321/BanYing/issues)

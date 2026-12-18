@@ -23,6 +23,20 @@ data class PeerAim(val film:Int,val mark:Mark,val at:Long){
 }
 data class LocalPoint(val x:Float,val y:Float,val z:Float)
 
+// Keep the first hand in control when someone squeezes both grips.
+class LaserGrip {
+    @Volatile var side=0
+        private set
+    @Synchronized fun update(left:Boolean,right:Boolean){
+        side=when{
+            left && right && side!=0 -> side
+            right -> 2
+            left -> 1
+            else -> 0
+        }
+    }
+}
+
 // Inverse of Arc/screens.cjs. The viewer is inside the curved screen's cylinder.
 // UV coordinates stay in movie space, independent of the other user's pose.
 class CinemaSurface(size:Int,curve:Int,aspect:Float){

@@ -18,7 +18,7 @@ private class Piece(val node:Entity,val tr:TransformComponent){
     }
 }
 class Companion(private val room:Room){
-    @Volatile var grip=0
+    val grip=LaserGrip()
     val pinch=PinchPoint()
     var headUntil=0L
     private lateinit var rest:Piece
@@ -85,7 +85,8 @@ class Companion(private val room:Room){
         lastId=id;lastSent=m
     }
     fun stop(){
-        pinch.clear();headUntil=0;grip=0;smoothed=null;peer=null;lastPeer=null
+        pinch.clear();headUntil=0;grip.update(false,false);smoothed=null;peer=null;lastPeer=null
+        activeGrip=0
         transmit(lastId,null,elapsedRealtime())
         if(built){mine.show(false);theirs.show(false);rest.show(false);point.show(false)}
     }
@@ -94,8 +95,9 @@ class Companion(private val room:Room){
         if(!built)return false
         val h=tracker.latestData?.hmdPose
         val eye=h?.let{root.convertPositionFrom(it.position,null)}
-        val side=grip
-        val raw=if(pinch.held(now))pinch.current(now) else if(side!=0){
+        val side=grip.side
+        val raw=if(side!=0){
+            headUntil=0
             val data=controller.latestData
             if(lastPose!==data){lastPose=data;poseTime=now}
             val pose=if(side==1)data?.left else data?.right
@@ -104,7 +106,8 @@ class Companion(private val room:Room){
                 val d=root.convertRotationFrom(pose.rotation,null).rotateVector(Vector3(0f,0f,-1f))
                 screen.hit(p.x,p.y,p.z,d.x,d.y,d.z)
             }else null
-        }else if(headUntil>now && eye!=null){
+        }else if(pinch.held(now))pinch.current(now)
+        else if(headUntil>now && eye!=null){
             val d=root.convertRotationFrom(h.rotation,null).rotateVector(Vector3(0f,0f,-1f))
             screen.hit(eye.x,eye.y,eye.z,d.x,d.y,d.z)
         }else null

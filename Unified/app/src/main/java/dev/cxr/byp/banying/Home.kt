@@ -89,13 +89,17 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
             if(r.requestHeaders.entries.none{it.key.equals("X-Session",true)&&it.value==nonce})return bad()
             when(path){
                 "/local"->{
-                    link.scan()
                     val list=JSONArray()
-                    for((name,uri) in link.files.entries.toList()){
+                    val downloaded=synchronized(link){
+                        link.scan()
+                        link.files.map{(name,uri)->Triple(name,uri,link.ownedSizes[ContentUris.parseId(uri)])}
+                    }
+                    for((name,uri,bytes) in downloaded){
                         if(!name.matches(Regex(".*[.](mp4|mkv|m4v|webm|mov|avi|ts|wmv|flv|m2ts|mts|mpg|mpeg|3gp|ogv)",RegexOption.IGNORE_CASE)))continue
-                        val key=Regex("-([a-f0-9]{8}) 原片").find(name)?.groupValues?.get(1)
+                        val key=Regex("-([a-f0-9]{8}) 原片[.][^.]+$").find(name)?.groupValues?.get(1)
                         val obj=JSONObject().put("name",name).put("num",ContentUris.parseId(uri))
                         if(key!=null)obj.put("history",Watch.latest(this,key))
+                        if(bytes!=null && key!=null)obj.put("localSize",bytes).put("localName",name)
                         list.put(obj)
                     }
                     for(grant in documents()){
@@ -123,6 +127,18 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                         }
                     }
                     return reply(bytes)
+                }
+                "/remove-local"->{
+                    require(r.method=="POST")
+                    val num=arg("num").toLong()
+                    val name=arg("file")
+                    val key=checkNotNull(Regex("-([a-f0-9]{8}) 原片[.][^.]+$").find(name)).groupValues[1]
+                    synchronized(link){
+                        val uri=checkNotNull(link.files[name])
+                        require(num>0 && ContentUris.parseId(uri)==num)
+                        link.removeVideo(key,name)
+                    }
+                    return json(JSONObject().put("removed",num))
                 }
                 "/action"->{
                     val cmd=arg("cmd")

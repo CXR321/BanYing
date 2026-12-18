@@ -355,7 +355,7 @@ fun Cinema() {
         var prev=0
         val listener=ControllerTrackingProvider.ControllerActionListener { state ->
             val l=state.left;val r=state.right
-            companion.grip=when{r.gripPressed->2;l.gripPressed->1;else->0}
+            companion.grip.update(l.gripPressed,r.gripPressed)
             val stick=if(kotlin.math.abs(l.thumbstickValue.x)+kotlin.math.abs(l.thumbstickValue.y)>.6f) l.thumbstickValue else r.thumbstickValue
             val mask=(if(l.xButtonPressed||r.aButtonPressed) 1 else 0) or
                 (if(l.yButtonPressed||r.bButtonPressed) 2 else 0) or
