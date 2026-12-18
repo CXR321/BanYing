@@ -1,0 +1,37 @@
+app:
+  id: "7720678326775496723"
+  name: "番映"
+  slogan: "戴上头显，接着电脑上的进度，在沉浸曲幕里追番"
+  description: |
+    【PICO Space Program 参赛作品】
+    番映是一款为 PICO Space Pro 设计的动画追番应用。它把 Windows 上的弹弹play 动画片库带到头显。昨晚在电脑上看到一半的动画，今天戴上头显就能接着看。
+
+    想补一部旧番，可以按季度浏览番表，也可以直接搜片名、看剧集列表。选好一话，从电脑串流原片，或提前下载到头显，离开电脑也能看。遇到片库没识别的动画，还可以直接浏览电脑上的共享文件夹。
+
+    进入影院后，片库留在银幕侧边，换集无需退出。可按坐姿调节曲幕大小、距离和俯仰角，打开弹幕，自动匹配同目录的外挂字幕，也能手动选择字幕文件。
+
+    想和朋友聊剧情时，可以邀请对方进入双人放映室。两个人都能选片、暂停和拖动进度，还能边看边语音，用手势或手柄指出画面里的细节。
+
+    番映不提供片源。使用动画片库需在 Windows 上运行弹弹play 和番映互联，首次使用请完成配对。未配对时仍可播放头显本地视频。双人串流需要双方网络支持直连，语音聊天需要麦克风权限。
+  tags: [ vibelab_server_vibe_app_tag_media_entertainment ]
+  category: application
+  icon: assets/icon.jpg
+  landscape: assets/home.jpg
+  detail_images: [ assets/library.jpg, assets/quarter.jpg, assets/details.jpg, assets/cinema.jpg, assets/room.jpg ]
+  videos: []
+version:
+  name: "3.8.1"
+  notes: |
+    1. 沉浸银幕大小可调至 45% 至 200%，距离可调至 1.6 至 8 米，支持向下 45 度至向上 60 度调整俯仰角。
+    2. 支持用手柄调节银幕，方便坐着或靠在沙发上追番。
+    3. 双人放映室沿用单人影院的银幕设置，支持语音输入房间码。
+  contact_email: ""
+  review_notes: "可先从头显文件选择自备视频体验影院。体验动画库请在 Windows 安装 GitHub Releases v3.8.1 所附番映互联，打开弹弹play 并配对头显。双人功能需两台设备。"
+build:
+  repo_url: "https://github.com/CXR321/BanYing"
+  repo_visibility: public
+  tech_stack: android_spatial
+  ai_tool: "Codex CLI"
+  ai_model: "GPT-6"
+  features: [ controller_support, hand_tracking ]
+  teammates: []

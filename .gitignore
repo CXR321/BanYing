@@ -1,0 +1,10 @@
+*.exe
+**/work/
+build/
+*.zip
+*.apk
+local.properties
+.vibelab/
+/assets/
+.gradle/
+.kotlin/

@@ -1,0 +1,60 @@
+package dev.cxr.duo
+
+import android.content.Context
+import android.net.Uri
+import android.os.*
+import android.view.Surface
+import com.pico.spatial.core.ecs.Entity
+import dev.cxr.arc.SoftwareVideo
+import dev.cxr.arc.needsSoftware
+import dev.cxr.arc.highTen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// Expose the room's random access stream to the same software decoder used by the solo cinema.
+private fun RemoteMovie.descriptor(ctx:Context):ParcelFileDescriptor{
+    val worker=HandlerThread("RoomVideoRead").apply{start()}
+    try{
+        return ctx.getSystemService(android.os.storage.StorageManager::class.java).openProxyFileDescriptor(
+            ParcelFileDescriptor.MODE_READ_ONLY,object:ProxyFileDescriptorCallback(){
+                override fun onGetSize()=this@descriptor.size
+                override fun onRead(offset:Long,size:Int,data:ByteArray):Int{
+                    if(offset>=onGetSize())return 0
+                    return try{readAt(offset,data,0,size).also{check(it>0)}}
+                    catch(e:Exception){throw android.system.ErrnoException("read",android.system.OsConstants.EIO,e)}
+                }
+                override fun onRelease(){worker.quitSafely()}
+            },Handler(worker.looper))
+    }catch(e:Exception){worker.quitSafely();throw e}
+}
+
+internal class RoomPlayer(private val context:Context):Playback{
+    private val normal=ScreenPlayer(context)
+    private var soft:SoftwareVideo?=null
+    override val currentPosition get()=soft?.position?:normal.currentPosition
+    override val duration get()=soft?.duration?:normal.duration
+    override val isPlaying get()=soft?.playing?:normal.isPlaying
+    override fun start(){soft?.start()?:normal.start()}
+    override fun pause(){soft?.pause()?:normal.pause()}
+    override fun speed(value:Float){soft?.speed(value)?:normal.speed(value)}
+    override fun seek(ms:Int){soft?.seek(ms.toLong())?:normal.seek(ms)}
+    suspend fun open(surface:Surface,uri:Uri?,movie:RemoteMovie?,prepared:(Int,Int)->Unit,
+        buffer:(Boolean)->Unit,ended:()->Unit,failed:(Exception)->Unit){
+        val useSoftware=if(movie==null)needsSoftware(context,requireNotNull(uri))
+        else withContext(Dispatchers.IO){
+            val bytes=ByteArray(65536)
+            highTen(bytes,movie.readAt(0,bytes,0,bytes.size))
+        }
+        if(!useSoftware){normal.open(surface,uri,movie,prepared,buffer,ended,failed);return}
+        val fd=movie?.descriptor(context)?:checkNotNull(context.contentResolver.openFileDescriptor(requireNotNull(uri),"r"))
+        val p=try{SoftwareVideo(context,fd)}catch(t:Throwable){fd.close();throw t}
+        soft=p
+        p.open(surface,{
+            p.pause()
+            prepared(p.width,p.height)
+            buffer(false)
+        },ended,{failed(java.io.IOException("Software playback failed"))},true,buffer)
+    }
+    fun reset(){soft?.close();soft=null;normal.reset()}
+    fun release(){soft?.close();soft=null;normal.release()}
+}

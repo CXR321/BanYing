@@ -1,0 +1,239 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0,#19304a,transparent 60%),#0d1320;color:#f5f8ff;font:16px system-ui;display:flex;height:100vh;overflow:hidden}
+aside{width:176px;padding:24px 14px;display:flex;flex-direction:column;gap:7px;background:#0a111eca;border-right:1px solid #ffffff10}
+b.logo{font-size:25px;letter-spacing:3px;padding:0 10px 22px}i{font-style:normal;color:#5ee3d2}
+button,input{font:inherit;border:0;border-radius:13px;background:#ffffff0e;color:inherit;padding:13px 17px;cursor:pointer;min-height:48px}
+button:hover,input:focus{outline:2px solid #6cead9;background:#264257}button:active{transform:scale(.98)}button:disabled{opacity:.42;cursor:default}
+aside button{text-align:left;background:none}.on{background:#22434e;color:#8affec}.primary{background:#66e5d3;color:#07282b;font-weight:bold}.primary:hover{background:#a1fff2}
+small{display:block;color:#a5b5cc;font-size:14px;line-height:1.65}#status{margin-top:auto;padding:10px}
+main{flex:1;min-width:0;display:flex;flex-direction:column;padding:0 24px}
+header,footer,.row{display:flex;gap:12px;align-items:center;padding:16px 0}header{min-height:80px}h2{margin:0;flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:22px}
+input{width:38%;min-width:145px}#view{overflow:auto;flex:1;padding:5px 5px 30px;scrollbar-color:#406078 transparent}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:21px 16px}
+.card{padding:0;text-align:left;overflow:hidden;background:none;display:flex;flex-direction:column}
+.cover{position:relative;width:100%;aspect-ratio:3/4;background:#21324b;border-radius:12px;overflow:hidden}
+img{width:100%;height:100%;object-fit:cover}.cover span{position:absolute;bottom:8px;right:8px;padding:4px 8px;border-radius:7px;background:#071121db;font-size:13px}
+.card strong{margin:9px 0 4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:16px}
+.row{width:100%;text-align:left;margin-bottom:9px;padding:14px 17px;overflow-wrap:anywhere}.row div{flex:1}.row img{width:55px;height:70px;border-radius:7px}
+footer{border-top:1px solid #304055;flex-wrap:wrap}footer:empty{display:none}.grow{flex:1}.empty{padding:12vh 5%;text-align:center;color:#a8bfd9;line-height:2}progress{width:100%;height:5px;accent-color:#60ead7}
+@media(max-width:820px){aside{width:126px;padding:16px 6px}main{padding:0 12px}button,input{padding:10px}header,footer{gap:6px}.grid{grid-template-columns:repeat(auto-fill,minmax(122px,1fr))}}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(152px,1fr));gap:12px}
+.tile{text-align:left;padding:15px;border:1px solid #ffffff12;min-width:0}
+.tile b,.clip{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tile b{margin:6px 0 9px;font-size:18px}.tile.on{border-color:#63e3d2}
+.tile progress{display:block;margin-top:12px}.tile em{float:right;font-style:normal;font-size:13px}
+footer .grow{min-width:100px;max-width:100%}footer{background:#101928}
+dialog{width:min(560px,85vw);background:#142338;color:white;padding:26px;border:1px solid #416082;border-radius:22px}dialog::backdrop{background:#050914bf}dialog input{margin:10px 0;width:100%}dialog .row{flex-wrap:wrap}#err{color:#ffcd93}
+.season{display:flex;align-items:center;gap:14px;font-size:21px;margin:26px 0 17px}.season:first-child{margin-top:0}.season i{font-weight:600}.season:after{content:"";height:1px;flex:1;background:#ffffff22}
+#jump{max-width:160px;font:inherit;padding:12px 8px;color:#98f6e6;background:#173348;border:1px solid #2b5262;border-radius:12px}#jump:not([hidden])~input{width:28%}
+.card small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;width:100%}
+.tile.on small{color:#c5fdf8}
+@media(max-width:880px){header:has(#jump:not([hidden])){flex-wrap:wrap;gap:8px}#jump:not([hidden])~input{width:100%;order:4}}
+#removeDialog{max-width:90vw;width:min(440px,86vw)}#removeDialog p{line-height:1.6;overflow-wrap:anywhere}#removeDialog .row{justify-content:flex-end;margin:0;padding:14px 0 0}#removeConfirm{background:#ffbbbb;color:#460f1a;font-weight:bold}#removeErr{color:#ffb5aa}
+</style>
+<aside><b class="logo"><i>▶</i> 番映</b><nav id="nav" style="display:contents"></nav><small id="status">连接电脑中</small><button onclick="sync(true)" id="reload">↻　同步片库</button></aside>
+<main><header><button id="ret" onclick="back()" hidden>‹ 返回</button><h2 id="heading">媒体库</h2><select id="jump" hidden aria-label="跳转季度" onchange="jumpSeason(this)"></select><input id="q" placeholder="搜索番名、集名、文件" oninput="draw()"><button id="sort" onclick="order=tab===2?(order===1?2:1):(order+1)%3;draw()">最近观看</button></header><div id="view"></div><footer id="bar"></footer></main>
+<dialog id="source"><h2 id="sourceName"></h2><p>默认从弹弹play 获取。也可以只为本集指定 B 站弹幕。</p>
+<input id="bv" placeholder="BV 号或视频链接（支持 ?p=2）" maxlength="512"><small>偏移秒数，正数延后，负数提前</small><input id="shift" type="number" step="0.1" value="0"><small id="err"></small>
+<div class="row"><button onclick="$('source').close()">取消</button><button onclick="applySource(true)">恢复自动</button><button class="primary" onclick="applySource(false)">保存并同步</button></div></dialog>
+<dialog id="removeDialog" aria-labelledby="removeHeading"><h2 id="removeHeading">删除头显里的视频？</h2>
+<p id="removeLabel"></p><small>只删除这集的本地视频。电脑原片、弹幕和观看记录都会保留。</small><small id="removeErr"></small>
+<div class="row"><button autofocus onclick="$('removeDialog').close()">取消</button><button id="removeConfirm" onclick="confirmRemove()">删除本地</button></div></dialog>
+<script>
+const picking=false;
+const key='__KEY__', $=id=>document.getElementById(id),tabs=['媒体库','最近播放','季度番表','我的收藏','头显文件','传输队列'],modes={raw:'原片＋弹幕',refresh:'更新弹幕'}
+let data=[],s={jobs:[],local:[]},tab=0,group=null,chosen=new Set(),batch=false,order=0,picked=null,fav=new Set(JSON.parse(localStorage.favs||'[]')),offset=0,busy=false,connected=false
+const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),size=n=>n>=1073741824?(n/1073741824).toFixed(1)+' GB':Math.ceil(n/1048576)+' MB'
+async function api(url,post=false){let r=await fetch('/'+url,{headers:{'x-shelf':key},method:post?'POST':'GET',signal:AbortSignal.timeout(25000)});if(!r.ok)throw Error();return r.json()}
+function state(v){s=v;connected=true;$('status').innerHTML=(s.online?'<i>● 已连接</i><br>可用 '+size(s.free):'头显未连接')+(picking?'':'<br>'+esc(s.info));$('reload').disabled=s.loading}
+function lost(){connected=false;$('status').textContent='等待 PICO 互联';$('reload').disabled=false;if(!data.length)$('view').innerHTML='<div class="empty">请连接 PICO 互联，保持番映打开<br>正在自动连接电脑…</div>'}
+async function sync(force){if(busy)return;busy=true;$('reload').disabled=true;try{state(await api(force?'sync':'state',force));data=await api('list');draw();console.log('library '+data.length+' cards '+document.querySelectorAll('.card').length)}catch{lost()}finally{busy=false}}
+setInterval(async()=>{if(busy)return;if(!connected||!data.length)return sync(false);try{let version=s.version,prev=s.info,old=s.local.join(),tasks=JSON.stringify(s.jobs);state(await api('state'));if((prev!==s.info||version!==s.version)&&!s.loading){data=await api("list");draw(true);return}if(((group!==null||tab===5)&&tasks!==JSON.stringify(s.jobs))||old!==s.local.join())draw(true)}catch{lost()}},2200)
+function go(n){tab=n;order=n===2?1:0;group=null;picked=null;chosen.clear();$('q').value='';draw()}
+function back(){if($('removeDialog').open){$('removeDialog').close();return true}if(group!==null){group=null;chosen.clear();draw();$('view').scrollTop=offset;return true}if(tab){go(0);return true}return false}
+function openGroup(id){batch=false;chosen.clear();picked=null;offset=$('view').scrollTop;group=data.find(x=>x.id===id).aid;draw();$('view').querySelector('.tile.on')?.scrollIntoView({block:'nearest'})}
+function star(){if(fav.has(group))fav.delete(group);else fav.add(group);localStorage.favs=JSON.stringify([...fav]);draw(true)}
+function toggle(id){if(chosen.has(id))chosen.delete(id);else chosen.add(id);draw(true)}
+let eps=[]
+function all(){chosen=new Set(chosen.size===eps.length?[]:eps.map(x=>x.id));draw(true)}
+async function send(mode){if(!chosen.size||busy)return;busy=true;try{state(await api('add?mode='+mode+[...chosen].map(id=>'&id='+id).join(''),true));batch=false;chosen.clear();draw(true)}catch{lost()}finally{busy=false}}
+function clock(n){return Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')}
+const finished=x=>x.pos>=.98, localIndex=x=>s.local.findIndex(f=>f.includes('-'+x.id.slice(0,8)+' 原片.')&&/ (原片)\.[^.]+$/.test(f)&&!/\.(srt|ass|ssa|sub|vtt|idx)$/i.test(f))
+const job=x=>s.jobs.find(j=>j.id===x.id)
+const episodeKey=x=>x.eid>0?'ep'+x.eid:x.id
+function counts(items){
+ const normal=items.filter(x=>!x.special)
+ const rows=normal.length?normal:items
+ return new Set(rows.filter(x=>x.watched).map(episodeKey)).size+'/'+new Set(rows.map(episodeKey)).size
+}
+function season(air){
+ if(!air)return 0
+ const year=Math.floor(air/10000),month=Math.floor(air/100)%100
+ return year*12+3*Math.round((month-1)/3)
+}
+const seasonTitle=k=>k?Math.floor(k/12)+'年'+(k%12+1)+'月':'开播时间未知'
+function jumpSeason(menu){
+ const section=$('air'+menu.value)
+ if(section)$('view').scrollTop+=section.getBoundingClientRect().top-$('view').getBoundingClientRect().top-5
+ menu.selectedIndex=0
+}
+function choose(n){if(batch){toggle(eps[n].id);return}picked=eps[n].id;draw(true)}
+function multi(){chosen.clear();batch=!batch;draw(true)}
+async function editSource(){
+ const x=eps.find(x=>x.id===picked)
+ $('source').dataset.id=x.id
+ $('sourceName').textContent=x.title+' · '+x.ep
+ $('err').textContent='';$('bv').value='';$('shift').value=0
+ try{
+ const v=await api('add?source=read&id='+x.id,true)
+ if(v.bv){$('bv').value=v.bv+'?p='+v.page;$('shift').value=v.shift}
+ $('source').showModal()
+ }catch{$('status').textContent='请先连接电脑'}
+}
+async function applySource(auto){
+ if(busy)return
+ const id=$('source').dataset.id
+ let source=$('bv').value.trim()
+ if(/^BV/.test(source))source='https://www.bilibili.com/video/'+source
+ if(!auto&&!source){$('err').textContent='请输入 BV 号或完整链接';return}
+ busy=true;$('err').textContent='正在检查弹幕源…'
+ try{
+ const result=await api('add?'+new URLSearchParams({id,mode:'refresh',source:auto?'auto':source,shift:$('shift').value}),true)
+ if(result.problem){$('err').textContent=result.problem;return}
+ state(result);$('source').close();draw(true)
+ }catch{$('err').textContent='未能完成，请检查连接'}finally{busy=false}
+}
+function download(){
+ if(busy)return
+ chosen.clear();chosen.add(picked);send('raw')
+}
+function askRemove(){
+ const x=eps.find(x=>x.id===picked),file=s.local[localIndex(x)]
+ if(!file||busy)return
+ const d=$('removeDialog')
+ d.dataset.id=x.id;d.dataset.file=file
+ $('removeLabel').textContent=x.title+' · '+x.ep+'（'+size(x.size)+'）'
+ $('removeErr').textContent=''
+ d.showModal()
+}
+async function confirmRemove(){
+ const d=$('removeDialog'),{id,file}=d.dataset
+ if(busy||!d.open)return
+ busy=true;$('removeConfirm').disabled=true
+ try{
+  const result=await api('remove-local?'+new URLSearchParams({file,id:id.slice(0,8)}),true)
+  if(!result.removed)throw Error()
+  s.local=s.local.filter(f=>f!==file)
+  d.close();draw(true)
+ }catch{$('removeErr').textContent='未能删除，请同步片库后重试。'}
+ finally{busy=false;$('removeConfirm').disabled=false}
+}
+async function pickFilm(local){
+ if(!picking)return
+ const item=data.find(x=>x.id===picked)
+ try{
+   if(local===-1)await api('pick-cancel',true)
+   else if(local!=null)await api('pick-local?'+new URLSearchParams({file:s.local[local]}),true)
+   else await api('pick-stream?'+new URLSearchParams({id:item.id,size:item.size}),true)
+ }catch{ $('status').textContent='选片失败，请检查电脑连接或返回同映选择本地文件' }
+}
+async function stream(){
+ const x=eps.find(v=>v.id===picked)
+ try{await api('stream?'+new URLSearchParams({id:x.id,size:x.size,sec:finished(x)?0:x.sec,title:x.title+' · '+x.ep}),true)}
+ catch{$('status').textContent='串流通道未连接，请稍后重试'}
+}
+function record(i){
+ let f=s.local[i],x=data.find(x=>f.includes('-'+x.id.slice(0,8)+' '))
+ if(!x)return null
+ let test=f.includes(' 弹幕试看.'),r=test?x.preview:x
+ return {id:x.id+(test?':test':''),sec:r?.sec||0,total:(test?r?.total||60:x.duration)||0,source:test?'试看':x.source,label:x.title+' · '+x.ep,aid:x.aid,eid:x.eid}
+}
+function fileRow(f,i){
+ if(!/\.(mp4|mkv|avi|mov|webm|m4v|ts|wmv|flv)$/i.test(f))return ''
+ if(picking)return '<button class="row" onclick="pickFilm('+i+')"><span class="grow">'+esc(f)+'</span><i>选入同映</i></button>'
+ let r=record(i)
+ if(!r)return '<button class="row" onclick="playFile('+i+')">'+esc(f)+'</button>'
+ let done=r.total&&r.sec>=r.total*.98
+ return '<section style="background:#ffffff09;padding:16px;border-radius:16px;margin:12px 0"><strong>'+esc(r.label)+'</strong><small>'+esc(f)+'<br>'+r.source+' · '+(done?'已看完':clock(r.sec))+' / '+clock(r.total)+'</small><progress value="'+(r.sec/(r.total||1))+'"></progress><div class="row" style="flex-wrap:wrap;padding:8px 0"><button class="primary" onclick="watch('+i+',true)">曲幕影院</button><button onclick="playFile('+i+')">原生影院</button>'+(f.includes(' 原片.')?'<button onclick="chosen.clear();chosen.add(record('+i+').id);send(\'refresh\')">更新弹幕</button>':'<small>已压入弹幕</small>')+'<button onclick="watch('+i+')">番映 · '+(done?'重播':r.sec?'续播 '+clock(r.sec):'播放')+'</button></div></section>'
+}
+function cinemaQueue(i){
+ const r=record(i),mode=f=>f.match(/ (弹幕试看|弹幕|原片)\.[^.]+$/)?.[1]
+ const kind=mode(s.local[i])
+ const items=s.local.map((file,j)=>({file,j,...record(j)})).filter(v=>v.j===i||
+   (r.aid && v.aid===r.aid && kind && kind!=='弹幕试看' && mode(v.file)===kind && v.id))
+ items.sort((a,b)=>a.eid-b.eid||a.label.localeCompare(b.label,'zh',{numeric:true}))
+ const n=items.findIndex(v=>v.j===i)
+ return items.slice(Math.max(0,n-24),n+51).map(v=>[v.file,v.id,v.label,v.sec>=v.total*.98?0:v.sec])
+}
+async function watch(i,arc=false){
+ let r=record(i)
+ try{await api((arc?'arc':'watch')+'?file='+encodeURIComponent(s.local[i])+'&id='+r.id+'&sec='+(r.sec>=r.total*.98?0:r.sec)+(arc?'&episodes='+encodeURIComponent(JSON.stringify(cinemaQueue(i))):''),true)}
+ catch{$('status').textContent='启动失败，请重新同步'}
+}
+async function playFile(i){try{await api('play?file='+encodeURIComponent(s.local[i]),true)}catch{$('status').textContent='打开失败，请用文件管理'}}
+async function cancel(id,mode){try{state(await api('cancel?id='+id+'&mode='+mode,true));draw(true)}catch{lost()}}
+const image=x=>'<img loading="lazy" src="/img/'+x.pic+'?k='+key+'" onerror="this.style.visibility=\'hidden\'">'
+function draw(keep=false){
+let v=$('view'),scroll=keep?v.scrollTop:0,detail=group!==null
+$('nav').innerHTML=(picking?tabs.slice(0,5):tabs).map((t,i)=>'<button class="'+(i===tab?'on':'')+'" onclick="go('+i+')">'+t+(i===5?' '+s.jobs.filter(j=>!j.done).length:'')+'</button>').join('')
+$('ret').hidden=!detail;$('sort').hidden=$('q').hidden=detail||tab>=4;$('sort').textContent=['最近观看','开播时间','番名排序'][order]
+$('jump').hidden=true;$('bar').innerHTML='';$('heading').textContent=tabs[tab]
+let html=''
+if(tab===5){
+ html=s.jobs.map(j=>{let x=data.find(x=>x.id===j.id);return '<div class="row" style="background:#ffffff09;border-radius:14px"><div>'+esc(x?.title)+'<small>'+esc(x?.ep)+' · '+modes[j.mode]+'</small></div><i>'+esc(j.note)+'</i>'+(!j.done?'<button onclick="cancel(\''+j.id+'\',\''+j.mode+'\')">取消</button>':'')+'</div>'}).join('')
+}else if(tab===4){
+ html=(picking?'<p>选择头显上的影片，与朋友从头播放</p>':'<p>曲幕影院和番映自动续播，连接电脑后同步记录 · 原生影院不回传进度</p>')+s.local.map(fileRow).join('')
+}else if(detail){
+ eps=data.filter(x=>x.aid===group).sort((a,b)=>a.eid-b.eid||a.name.localeCompare(b.name,'zh',{numeric:true}))
+ $('heading').textContent=eps.slice().sort((a,b)=>b.last-a.last)[0]?.title||'已移出片库'
+ if(!eps.length){v.textContent='暂无剧集';return}
+ const latest=eps.filter(x=>x.last>0).sort((a,b)=>b.last-a.last)[0]
+ const focus=eps.find(x=>x.id===picked)||(latest&&!finished(latest)?latest:eps.slice(eps.indexOf(latest)+1).find(x=>!x.watched))||eps.find(x=>!x.watched)||latest||eps[0]
+ picked=focus.id
+ const idx=localIndex(focus),j=job(focus),active=j&&!j.done
+ html='<div class="row"><div>已看 '+counts(eps)+'　·　已下载 '+eps.filter(x=>localIndex(x)>=0).length+' 集</div>'+'<button onclick="editSource()">弹幕源</button><button onclick="multi()">'+(batch?'完成':'多选')+'</button><button onclick="star()">'+(fav.has(group)?'★ 已收藏':'☆ 收藏')+'</button></div><div class="tiles">'
+ if(picking)html='<div class="row">同映选片　·　点选一集，再选播放来源　·　已下载 '+eps.filter(x=>localIndex(x)>=0).length+' 集</div><div class="tiles">'
+ html+=eps.map((x,n)=>{
+ const local=localIndex(x)>=0,task=job(x)
+ return '<button class="tile '+((batch?chosen.has(x.id):x===focus)?'on':'')+'" onclick="choose('+n+')"><em>'+(local?'<i>已下载</i>':task&&!task.done?'下载中':'电脑')+'</em><small>'+(x.watched?'✓ 已看':x.sec?'观看中':'未看')+'</small><b>'+esc(x.ep||x.name)+'</b><small>'+(x.sec&&!finished(x)?clock(x.sec)+' · ':'')+size(x.size)+'</small><progress max="1" value="'+(x.pos||0)+'"></progress></button>'
+ }).join('')+'</div>'
+ if(picking)$('bar').innerHTML='<div class="grow"><b class="clip">'+esc(focus.ep||focus.name)+'</b><small>从头播放 · 串流时请保持电脑和番映服务在线</small></div>'+
+  (idx>=0?'<button class="primary" onclick="pickFilm('+idx+')">头显原片</button>':'')+
+  '<button class="'+(idx<0?'primary':'')+'" onclick="pickFilm()">电脑串流 · 免下载</button>'
+ else $('bar').innerHTML=batch?'<div class="grow">已选 '+chosen.size+' 集</div><button onclick="all()">全选 / 清空</button><button class="primary" onclick="send(\'raw\')">批量下载</button>':'<div class="grow"><b class="clip">'+esc(focus.ep)+'</b><small class="clip">'+esc(j&&(active||idx>=0||j.note==='已取消')?j.note:focus.name)+'</small></div>'+
+ (idx>=0?
+  '<button onclick="askRemove()">删除本地</button><button class="primary" onclick="watch('+idx+',true)">▶ '+(focus.sec&&!finished(focus)?'继续观看':'本地播放')+'</button>':
+  (active&&j.mode==='raw'?'<button onclick="cancel(picked,\'raw\')">取消下载</button>':'<button onclick="download()">下载</button>')+
+  '<button class="primary" onclick="stream()">▶ 串流播放</button>')
+}else{
+ const term=$('q').value.trim().toLowerCase(),groups=new Map()
+ for(let x of data){if(tab===3&&!fav.has(x.aid))continue;if(!groups.has(x.aid))groups.set(x.aid,[]);groups.get(x.aid).push(x)}
+ const list=[...groups.values()].filter(a=>a.some(x=>(x.title+x.ep+x.name).toLowerCase().includes(term))).map(a=>a.sort((x,y)=>y.last-x.last)).filter(a=>tab!==1||a[0].last>0)
+ const nameSort=(a,b)=>a[0].title.localeCompare(b[0].title,'zh',{numeric:true})
+ const bySeason=tab===2||order===1
+ const dateSort=(a,b)=>b[0].air-a[0].air||nameSort(a,b)
+ list.sort(bySeason?(a,b)=>season(b[0].air)-season(a[0].air)||(order===2?nameSort:dateSort)(a,b):order===2?nameSort:(a,b)=>b[0].last-a[0].last||dateSort(a,b))
+ $('heading').textContent=tabs[tab]+' · '+list.length
+ const card=a=>{let x=a[0];return '<button class="card" onclick="openGroup(\''+x.id+'\')"><div class="cover">'+image(a.find(y=>y.pic?.length===40)||x)+'<span>已看 '+counts(a)+'</span></div><strong>'+esc(x.title)+'</strong><small>'+esc((x.last>0?x.ep.split(' ')[0]:a.some(y=>y.watched)?'有观看记录':'未看')+' · 下载 '+a.filter(v=>localIndex(v)>=0).length)+'</small></button>'}
+ const grid=items=>'<div class="grid">'+items.map(card).join('')+'</div>'
+ if(bySeason&&list.length){
+  const blocks=new Map()
+  for(const a of list){const k=season(a[0].air);if(!blocks.has(k))blocks.set(k,[]);blocks.get(k).push(a)}
+  $('jump').hidden=false
+  $('jump').innerHTML='<option value="" disabled selected>跳转季度</option>'+[...blocks.keys()].map(k=>'<option value="'+k+'">'+seasonTitle(k)+'</option>').join('')
+  html=[...blocks].map(([k,a])=>'<h3 class="season" id="air'+k+'"><i>'+seasonTitle(k)+'</i><small>'+a.length+' 部</small></h3>'+grid(a)).join('')
+ }else if(list.length)html=grid(list)
+}
+v.innerHTML=html||'<div class="empty">'+(tab===5?'选集后，传输进度会显示在这里':tab===3?'在选集页点 ☆ 收藏':'没有匹配的番剧')+'</div>';v.scrollTop=scroll
+}
+if(picking){
+ document.querySelector('.logo').textContent='同映选片'
+ document.querySelector('aside').style.overflowY='auto'
+ const cancel=document.createElement('button')
+ cancel.textContent='返回同映'
+ cancel.onclick=()=>pickFilm(-1)
+ $('reload').before(cancel)
+}
+sync(false)
+</script></html>

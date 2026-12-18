@@ -1,0 +1,212 @@
+package dev.cxr.byp.banying
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract as Docs
+import android.util.Base64
+import android.util.Log
+import android.graphics.*
+import androidx.compose.runtime.*
+import androidx.media3.extractor.text.Subtitle
+import androidx.media3.extractor.text.ssa.SsaParser
+import androidx.media3.extractor.text.subrip.SubripParser
+import androidx.media3.extractor.text.webvtt.WebvttParser
+import kotlinx.coroutines.*
+import org.json.*
+import java.nio.charset.Charset
+import java.util.UUID
+import dev.cxr.arc.videoName
+
+private const val MAX=2097152
+private val ext=Regex("(?i)[.](ass|ssa|srt|vtt)$")
+private data class Choice(val id:String,val name:String,val uri:Uri?=null)
+private fun uid(s:String)=UUID.nameUUIDFromBytes(s.toByteArray()).toString()
+private fun remote(ctx:Context,id:String,pick:String):JSONObject{
+    val link=Link.shared(ctx)
+    if(link.control==null || !id.matches(Regex("[a-f0-9-]{36}|[a-f0-9]{8}")))return JSONObject()
+    if(!JSONObject(String(link.request("/state",false))).optBoolean("subtitles"))return JSONObject()
+    require(pick=="auto" || pick.matches(Regex("[a-f0-9-]{36}")))
+    return JSONObject(String(link.request("/subtitle?id=$id&pick=$pick",false)))
+}
+
+private fun part(s:String):String{
+    val clean=java.text.Normalizer.normalize(s,java.text.Normalizer.Form.NFKC).lowercase()
+        .replace(Regex("""[【\[][^】\]]*[】\]]""")){m->" "+(m.value.drop(1).dropLast(1).takeIf{it.length in 1..3&&it.all(Char::isDigit)}?:"")+" "}
+    val m=Regex("""(?i)^(.*?)(?:(?:s(\d{1,2})[ ._-]*)?(ep?|sp|ova|oad|op|ed|第)[ ._-]*|[\s._-]+)(\d{1,3})(?!\d)(?:[话集話]|$|[\s._「(-])""").find(clean)?:return ""
+    val title=m.groupValues[1].replace(Regex("""[ ._-](19|20)\d\d\s*$"""),"").replace(Regex("""[^\p{L}\p{N}]"""),"")
+    val type=m.groupValues[3].let{if(it in listOf("","e","ep","第"))"ep" else it}
+    return if(title.isEmpty()||Regex("creditless|promotionclip|trailer|bonus|特典").containsMatchIn(title))"" else listOf(title,m.groupValues[2].toIntOrNull()?:0,type,m.groupValues[4].toInt()).joinToString("|")
+}
+private fun localFiles(ctx:Context,video:Uri,name:String):List<Choice>{
+    val cr=ctx.contentResolver
+    val found=linkedMapOf<String,Choice>()
+    val stem=name.substringBeforeLast('.')
+    val link=Link.shared(ctx)
+    if(stem.matches(Regex(".*-[0-9a-f]{8} 原片"))){
+        link.scan()
+        for((n,u) in link.files)if(ext.containsMatchIn(n)&&n.startsWith("$stem.",true))found[n]=Choice(uid(u.toString()),n,u)
+    }
+    val parent=runCatching{
+        if(Docs.isDocumentUri(ctx,video))Docs.getDocumentId(video).substringBeforeLast('/').substringAfter(':')
+        else cr.query(video,arrayOf("relative_path"),null,null,null)?.use{if(it.moveToFirst())it.getString(0)?.trimEnd('/') else null}
+    }.getOrNull()
+    for(grant in cr.persistedUriPermissions.filter{it.isReadPermission&&Docs.isTreeUri(it.uri)}){
+        runCatching{
+            val id=Docs.getTreeDocumentId(grant.uri)
+            if(parent==null||id.substringAfter(':').trimEnd('/')!=parent)return@runCatching
+            val root=Docs.buildChildDocumentsUriUsingTree(grant.uri,id)
+            cr.query(root,arrayOf("document_id","_display_name","_size"),null,null,null)?.use{c->
+                while(c.moveToNext()){
+                    val n=c.getString(1)?:continue
+                    if(!ext.containsMatchIn(n)||c.getLong(2)>MAX)continue
+                    val u=Docs.buildDocumentUriUsingTree(grant.uri,c.getString(0))
+                    found[n]=Choice(uid(u.toString()),n,u)
+                }
+            }
+        }
+    }
+    return found.values.sortedByDescending{score(stem,it.name)}
+}
+private fun score(stem:String,name:String):Int{
+    val sub=name.substringBeforeLast('.')
+    return when{
+        stem.equals(sub,true)->100
+        sub.startsWith("$stem.",true)->80
+        part(stem).isNotEmpty()&&part(stem)==part(sub)->50
+        else->0
+    }
+}
+private fun selected(ctx:Context,uri:Uri,pick:String):JSONObject{
+    if(uri.pathSegments.firstOrNull()=="stream"&&uri.authority==ctx.packageName+".progress")
+        return remote(ctx,uri.pathSegments[1],pick)
+    val name=videoName(ctx.contentResolver,uri)
+    val list=localFiles(ctx,uri,name)
+    val auto=list.firstOrNull()?.takeIf{score(name.substringBeforeLast('.'),it.name)>0}
+    val chosen=if(pick=="auto")auto else list.find{it.id==pick}
+    val result=JSONObject().put("auto",auto?.id.orEmpty()).put("files",JSONArray().apply{
+        for(item in list)put(JSONObject().put("name",item.name).put("id",item.id))
+    })
+    if(chosen!=null){
+        val data=ctx.contentResolver.openInputStream(checkNotNull(chosen.uri))!!.use{it.readNBytes(MAX+1)}
+        require(data.size<=MAX)
+        result.put("name",chosen.name).put("content",Base64.encodeToString(data,Base64.NO_WRAP))
+    }
+    return result
+}
+private fun decodeText(raw:ByteArray):String{
+        val utf=String(raw,Charsets.UTF_8)
+        return when{
+            raw.size>=2 && (raw[0].toInt()==-1&&raw[1].toInt()==-2||raw[0].toInt()==-2&&raw[1].toInt()==-1)->String(raw,Charsets.UTF_16)
+            '\uFFFD' in utf->String(raw,Charset.forName("GB18030"))
+            else->utf
+        }.removePrefix("\uFEFF")
+}
+// Only the selected track goes to the other viewer, never the folder listing.
+fun attachSubtitle(ctx:Context,uri:Uri,dm:ByteArray?):ByteArray?=runCatching{
+    val sub=selected(ctx,uri,"auto")
+    if(!sub.has("content"))return dm
+    val json=if(dm!=null)JSONObject(String(dm)) else JSONObject().put("rows",JSONArray()).put("font",40).put("opacity",90).put("duration",7000).put("bottom",20)
+    sub.remove("files")
+    sub.remove("auto")
+    if(sub.getString("name").substringAfterLast('.').lowercase() in listOf("ass","ssa")){
+        val lines=decodeText(Base64.decode(sub.getString("content"),Base64.DEFAULT)).lineSequence()
+            .dropWhile{!it.trim().equals("[Events]",true)}.drop(1).takeWhile{!it.trim().startsWith("[")}
+            .filter{it.startsWith("Format:")||it.startsWith("Dialogue:")}
+        val clean="[Script Info]\nScriptType: v4.00+\n[Events]\n"+lines.joinToString("\n")
+        sub.put("content",Base64.encodeToString(clean.toByteArray(),Base64.NO_WRAP))
+    }
+    json.put("externalSub",sub).toString().toByteArray().takeIf{it.size<=8388608}?:dm
+}.getOrNull()?:dm
+
+class Captions(private val ctx:Context){
+    private val prefs=ctx.getSharedPreferences("subtitle_choices",0)
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+    private var job:Job?=null
+    private var source:Uri?=null
+    private var incoming:JSONObject?=null
+    private var key=""
+    @Volatile private var info=JSONObject()
+    var track by mutableStateOf<CaptionTrack?>(null)
+        private set
+    fun status()=info
+    fun dispose(){scope.cancel()}
+    fun bind(uri:Uri?,shared:JSONObject?=null){
+        job?.cancel();source=uri;incoming=shared;track=null
+        key=uri?.let{uid(it.toString())}.orEmpty()
+        choose(if(key.isEmpty())"auto" else prefs.getString(key,"auto")?:"auto",false)
+    }
+    fun choose(pick:String,save:Boolean=true){
+        job?.cancel()
+        val uri=source
+        val shared=incoming
+        info=JSONObject().put("loading",true)
+        job=scope.launch{
+            val result=withContext(Dispatchers.IO){
+                runCatching{
+                    var obj=if(uri!=null)selected(ctx,uri,if(pick=="off")"auto" else pick)
+                        else JSONObject(shared?.toString()?:"{}")
+                    if(!save && uri!=null && pick !in listOf("auto","off") && !obj.has("content"))obj=selected(ctx,uri,"auto").put("fallback",true)
+                    val data=obj.remove("content") as? String
+                    obj.put("pick",if(obj.optBoolean("fallback"))"auto" else pick)
+                    val decoded=if(pick=="off"||data.isNullOrEmpty())null else runCatching{CaptionTrack(obj.getString("name"),data)}.getOrElse{
+                        obj.put("error","字幕格式无法解析，请选择其他文件")
+                        null
+                    }
+                    obj to decoded
+                }.onFailure{Log.w("BanSub","caption load failed "+it.javaClass.simpleName)}.getOrNull()
+            }
+            if(pick=="off")track=null
+            if(result==null){
+                info=JSONObject().put("error","字幕读取失败，请重试或更换文件")
+            }else{
+                info=result.first;track=result.second
+                if(save&&!info.has("error")&&key.isNotEmpty())prefs.edit().putString(key,pick).apply()
+            }
+        }
+    }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class CaptionTrack(name:String,encoded:String){
+    private val source:Subtitle
+    private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply{
+        textAlign=Paint.Align.CENTER;strokeJoin=Paint.Join.ROUND;isFakeBoldText=true
+    }
+    private var last=-1
+    private var lines=emptyList<String>()
+    init{
+        require(encoded.length<=MAX*2)
+        val raw=Base64.decode(encoded,Base64.DEFAULT)
+        require(raw.size in 1..MAX)
+        val text=decodeText(raw)
+        require(text.lineSequence().take(40001).count()<=40000)
+        val bytes=text.toByteArray()
+        val parser:androidx.media3.extractor.text.SubtitleParser=when(name.substringAfterLast('.').lowercase()){
+            "ass","ssa"->SsaParser()
+            "vtt"->WebvttParser()
+            "srt"->SubripParser()
+            else->error("unknown format")
+        }
+        source=parser.parseToLegacySubtitle(bytes,0,bytes.size)
+        require(source.eventTimeCount>0)
+        Log.i("BanSub","loaded "+source.eventTimeCount+" events")
+    }
+    fun event(ms:Int)=source.getNextEventTimeIndex(ms*1000L)
+    fun draw(canvas:Canvas,ms:Int){
+        val index=event(ms)
+        if(index!=last||last==-1){
+            lines=source.getCues(ms*1000L).flatMap{it.text?.toString().orEmpty().lines()}
+                .map{it.trim()}.filter{it.isNotEmpty()&&it.length<=220}.distinct().take(4)
+            last=index
+        }
+        lines.forEachIndexed{i,line->
+            paint.textSize=if(i==0)54f else 43f
+            paint.textSize*=minOf(1f,1760f/paint.measureText(line).coerceAtLeast(1f))
+            val y=1016f-(lines.size-i-1)*55
+            paint.style=Paint.Style.STROKE;paint.strokeWidth=7f;paint.color=0xec090911.toInt()
+            canvas.drawText(line,960f,y,paint)
+            paint.style=Paint.Style.FILL;paint.color=Color.WHITE
+            canvas.drawText(line,960f,y,paint)
+        }
+    }
+}

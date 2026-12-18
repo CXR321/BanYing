@@ -1,0 +1,44 @@
+package dev.cxr.arc
+
+import androidx.compose.runtime.*
+import com.pico.spatial.core.ecs.*
+import com.pico.spatial.core.math.Vector3
+import kotlin.math.*
+
+@Composable
+internal fun Projection(transform:TransformComponent?,dmTransform:TransformComponent?,hit:Entity,
+    remote:Entity?,zoom:Int,distance:Int,aspect:Float,curve:Int,panelWidth:Float,
+    empty:Boolean,browsing:Boolean,settings:Boolean,screenDrag:Boolean){
+    // Match screens.cjs: a 64° mesh at 3 m. Scale all three axes about
+    // its centre so zoom changes the physical size without moving the centre.
+    val scale=zoom/100f
+    val depth=distance/100f
+    val half=Math.toRadians(32.0)
+    val arc=half*listOf(0.0,.4,.72,1.0)[curve]
+    val radius=if(arc==0.0)0.0 else 3*tan(half)/(sin(arc)+tan(half)*(1-cos(arc)))
+    val sag=(radius*(1-cos(arc))).toFloat()*scale
+    val halfWidth=(if(arc==0.0)3*tan(half) else radius*arc).toFloat()*scale
+    val edgeDepth=depth-sag
+    val slope=halfWidth/(aspect*edgeDepth)
+    LaunchedEffect(transform,dmTransform,scale,depth,aspect,curve){
+        val xyz=Vector3(scale,scale*16f/(9f*aspect),scale)
+        transform?.apply{setPosition(Vector3(0f,0f,-depth));setScaleVector(xyz)}
+        dmTransform?.apply{setPosition(Vector3(0f,0f,-depth+.006f));setScaleVector(xyz)}
+        hit.components[TransformComponent::class.java]?.apply{
+            val z=depth+.1f
+            val x=if(arc==0.0)halfWidth else (radius*sin(arc)).toFloat()*scale
+            setPosition(Vector3(0f,0f,-z))
+            setScaleVector(Vector3(2.06f*x*z/(edgeDepth*5.8f),2.06f*slope*z/3.6f,1f))
+        }
+    }
+    LaunchedEffect(remote,slope,edgeDepth,panelWidth,empty,browsing,settings,screenDrag){
+        val tr=remote?.components?.get(TransformComponent::class.java) ?: return@LaunchedEffect
+        if(screenDrag && settings && !browsing)return@LaunchedEffect
+        // Keep the controls closer than even the nearest curved edge while editing.
+        val z=minOf(if(settings && !browsing)1.22f else 2.35f,edgeDepth-.06f)
+        val width=z*(1.85f/2.35f)
+        val drop=z*minOf(slope+.034f,.56f)+width*346f/1800f
+        tr.setScaleVector(Vector3(width/panelWidth))
+        tr.setPosition(Vector3(0f,if(empty||browsing)0f else -drop,-z))
+    }
+}
