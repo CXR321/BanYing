@@ -58,7 +58,7 @@ async function refresh(){
  let a=byCount.get(+m[3])?.filter(v=>Math.abs(v.time-Date.parse(m[1]))<=2000)
  if(a?.length===1)lookup.set(m[2],a[0].file)
  }}
- lib=(await folders.collect(cfg.library,index)).map(x=>({...x,src:x.plain?[]:sources(x,lookup)}))
+ lib=(await folders.collect(cfg.libraries||cfg.library,index)).map(x=>({...x,src:x.plain?[]:sources(x,lookup)}))
  info='同步于 '+new Date().toTimeString().slice(0,5)
  }catch(e){console.error(e.message);info='同步失败，请检查弹弹play 目录'}finally{loading=false}
 }
@@ -87,7 +87,7 @@ async function comments(x){
 let upload
 async function transfer(j,file,name){
  if(j.cancel||!online)throw Error('请打开头显番映')
- if(!folders.allowed(cfg.library,file))throw Error('文件不在共享目录');if(free<fs.statSync(file).size+100000000)throw Error('头显空间不足')
+ if(!folders.allowed(cfg.libraries||cfg.library,file))throw Error('文件不在共享目录');if(free<fs.statSync(file).size+100000000)throw Error('头显空间不足')
  await upload(j,file,name)
  if(!local.includes(name))local.push(name)
 }
@@ -129,7 +129,7 @@ async function pump(){
 }
 async function readBlock({id,offset}){
  const x=lib.find(v=>v.id===id)
- if(!x||!folders.allowed(cfg.library,x.path)||!Number.isSafeInteger(offset)||offset<0||offset>=x.size)return Buffer.alloc(0)
+ if(!x||!folders.allowed(cfg.libraries||cfg.library,x.path)||!Number.isSafeInteger(offset)||offset<0||offset>=x.size)return Buffer.alloc(0)
  const file=await fs.promises.open(x.path,'r')
  try{
  const buf=Buffer.alloc(Math.min(x.size-offset,1048576))

@@ -88,6 +88,21 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
             }
             if(r.requestHeaders.entries.none{it.key.equals("X-Session",true)&&it.value==nonce})return bad()
             when(path){
+                "/media-permission"->return json(JSONObject().put("granted",
+                    checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO)==android.content.pm.PackageManager.PERMISSION_GRANTED))
+                "/media"->{
+                    val list=JSONArray()
+                    val root=android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    val granted=checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO)==android.content.pm.PackageManager.PERMISSION_GRANTED
+                    contentResolver.query(root,arrayOf("_id","_display_name","relative_path","_size"),"is_pending=0 AND is_trashed=0",null,"date_added DESC")?.use{ c->
+                        while(c.moveToNext()){
+                            val num=c.getLong(0)
+                            if(num<=0 || c.getLong(3)<=0)continue
+                            list.put(JSONObject().put("media",num).put("name",c.getString(1)).put("folder",c.getString(2)).put("size",c.getLong(3)))
+                        }
+                    }
+                    return json(JSONObject().put("files",list).put("granted",granted))
+                }
                 "/local"->{
                     val list=JSONArray()
                     val downloaded=synchronized(link){
@@ -144,7 +159,13 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                     val cmd=arg("cmd")
                     val id=arg("id")
                     val num=arg("num").toLongOrNull()
-                    val uri=if(num!=null && num<0){checkNotNull(docs[num])}else if(num!=null){
+                    val media=arg("media").toLongOrNull()
+                    val uri=if(cmd=="play" && media!=null){
+                        require(media>0 && id.isEmpty() && num==null)
+                        val source=ContentUris.withAppendedId(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,media)
+                        checkNotNull(contentResolver.openFileDescriptor(source,"r")).close()
+                        source
+                    }else if(num!=null && num<0){checkNotNull(docs[num])}else if(num!=null){
                         require(link.files.values.any{ContentUris.parseId(it)==num})
                         Uri.parse("content://dev.cxr.byp.banying.progress/videos/"+num)
                     }else if(id.isNotEmpty()){
@@ -167,7 +188,8 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                                 "approve"->if(!spatial)pairing.confirm(code)
                                 "endPair"->pairing.cancel()
                                 "installer"->if(!spatial)pairing.export()
-                                "file"->{fileBase=base;host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"),31)}
+                                "permission"->host.requestPermissions(arrayOf(android.Manifest.permission.READ_MEDIA_VIDEO),72)
+                                "file"->if(spatial)web.evaluateJavascript("browseMedia()",null) else {fileBase=base;host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"),31)}
                                 "manage"->if(!spatial)startActivity(Intent(host,Shelf::class.java))
                                 "back"->fold?.invoke()
                                 "leave"->if(picking)host.finish()

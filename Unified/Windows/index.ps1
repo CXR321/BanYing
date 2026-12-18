@@ -23,9 +23,34 @@ try {
   $pos[$p]=$x['Position'].AsDouble
   $times[$p]=$x['LastPlay'].AsDateTime
  }
+ $roots=@($config.libraries)
+ if(!$config.libraries){$roots=@($config.library)}
+ $series=@{};$watched=@{};$seen=@{};$lastSeen=@{}
+ foreach($b in $db.GetCollection('bangumis').FindAll()){
+  $a=$b['AnimeId'].AsInt32
+  if($a -le 0){continue}
+  $titles=@($b['Titles'].AsArray | ForEach-Object {$_['Title'].AsString} | Select-Object -Unique)
+  $series[$a]=@{total=$b['EpisodeTotal'].AsInt32;aliases=($titles -join ' ')}
+ }
+ foreach($b in $db.GetCollection('bangumihistories').FindAll()){
+  $watched[$b['AnimeId'].AsInt32]=$b['EpisodeWatched'].AsInt32
+ }
+ foreach($b in $db.GetCollection('bangumiepisodehistories').FindAll()){
+  $a=$b['AnimeId'].AsInt32
+  foreach($episode in $b['Episodes'].AsArray){
+   if(!$episode['LastWatched'].IsDateTime){continue}
+   $dt=$episode['LastWatched'].AsDateTime
+   if($dt.Year -lt 1971){continue}
+   $ms=([DateTimeOffset]$dt.ToUniversalTime()).ToUnixTimeMilliseconds()
+   $seen[[string]$episode['EpisodeId'].AsInt64]=$ms
+   if($ms -gt $lastSeen[$a]){$lastSeen[$a]=$ms}
+  }
+ }
  $list=foreach($x in $db.GetCollection('libraryfiles').FindAll()){
   $p=$x['Path'].AsString
-  if(!$p.StartsWith($config.library,[StringComparison]::OrdinalIgnoreCase) -or $p -notmatch '\.(mp4|mkv|avi|mov|webm|m4v|ts|wmv|flv)$' -or ![IO.File]::Exists($p)){continue}
+  $allowed=$false
+  foreach($root in $roots){if($root -and $p -and $p.StartsWith($root.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){$allowed=$true;break}}
+  if(!$allowed -or $p -notmatch '\.(mp4|mkv|avi|mov|webm|m4v|ts|wmv|flv)$' -or ![IO.File]::Exists($p)){continue}
   $a=$x['AnimeId'].AsInt32
   $e=$x['EpisodeId'].AsInt64
   $h=$x['Hash'].AsString
@@ -36,7 +61,7 @@ try {
   if(!$pic -and [IO.File]::Exists("$cache\LibraryImage\$h.jpg")){$pic=$h}
   $last=if($null -eq $x["LastPlay"].AsDateTime){[datetime]::MinValue}else{[datetime]$x["LastPlay"].AsDateTime}
   if($times[$p] -gt $last){$last=$times[$p]}
-  [pscustomobject]@{id=$x['FileId'].AsGuid.ToString();path=$p;aid=if($a -gt 0){"$a"}else{[IO.Path]::GetDirectoryName($p).Substring(3)};eid=$e;title=if($title){$title}else{Split-Path (Split-Path $p) -Leaf};ep=if($ep){$ep}else{$name};name=$name;size=$x['Size'].AsInt64;pic=$pic;last=$last.ToUniversalTime().Ticks/10000000;played=([DateTimeOffset]$last.ToUniversalTime()).ToUnixTimeMilliseconds();duration=$x['Duration'].AsInt32;added=$x['IncludeTime'].AsDateTime.Ticks/10000000;pos=$pos[$p];rel=$rel[$name]}
+  [pscustomobject]@{id=$x['FileId'].AsGuid.ToString();path=$p;aid=if($a -gt 0){"$a"}else{"folder-"+[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetDirectoryName($p).ToLowerInvariant()))).Replace('-','')};eid=$e;seenAt=$seen["$e"];seriesAt=$lastSeen[$a];watched=$watched[$a];episodeTotal=$series[$a].total;aliases=$series[$a].aliases;title=if($title){$title}else{Split-Path (Split-Path $p) -Leaf};ep=if($ep){$ep}else{$name};name=$name;size=$x['Size'].AsInt64;pic=$pic;last=$last.ToUniversalTime().Ticks/10000000;played=([DateTimeOffset]$last.ToUniversalTime()).ToUnixTimeMilliseconds();duration=$x['Duration'].AsInt32;added=$x['IncludeTime'].AsDateTime.Ticks/10000000;pos=$pos[$p];rel=$rel[$name]}
  }
  if(!$list){$list=@()}
  [IO.File]::WriteAllText("$PSScriptRoot/work/library.tmp",(ConvertTo-Json -InputObject @($list) -Depth 6 -Compress),[Text.UTF8Encoding]::new($false))
@@ -46,6 +71,3 @@ try {
  if($db){$db.Dispose()}
  Remove-Item -LiteralPath $copy,"$PSScriptRoot\work\snapshot-log.litedb" -ErrorAction SilentlyContinue
 }
-
-
-

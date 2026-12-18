@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 using Microsoft.Win32;
 using System.Collections.Generic;
 [assembly:AssemblyTitle("番映互联")]
-[assembly:AssemblyVersion("3.5.0.0")]
+[assembly:AssemblyVersion("3.6.0.0")]
 class Wizard:Form {
  static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BanYingConnect");
  static string work=Path.Combine(root,"work"), installed=Path.Combine(root,"BanYing.exe"), exe=Application.ExecutablePath;
@@ -62,7 +62,8 @@ class Wizard:Form {
    Application.Run(new Wizard());
   }catch(Exception e){if(args.Length==0)MessageBox.Show(e.Message,"番映互联");}
  }
- TextBox player=new TextBox(),library=new TextBox(),ip=new TextBox();
+ TextBox player=new TextBox(),ip=new TextBox();
+ ListBox roots=new ListBox();
  Label status=new Label();Button apply=new Button();CheckBox auto=new CheckBox();
  bool busy;
  T Add<T>(T c,string text,int x,int y,int w,int h) where T:Control{
@@ -75,33 +76,47 @@ class Wizard:Form {
  Wizard(){
   Text="番映互联   ·   Windows x64";Font=new Font("Microsoft YaHei UI",10);BackColor=Color.White;
   StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
-  ClientSize=new Size(584,506);
+  ClientSize=new Size(584,566);
   Add(new Label(),"把电脑片库带进番映",24,21,535,42).Font=new Font(Font.FontFamily,18,FontStyle.Bold);
   Add(new Label(),"先连接 PICO 互联，再到头显「连接电脑」中点「开始配对」。",26,73,535,30);
   Folder("弹弹play 便携版目录（选填，不用时留空）",player,112);
-  Folder("共享视频目录（含所有子文件夹，请只选愿意共享的目录）",library,186);
-  Add(new Label(),"头显 IPv4 地址（选填，留空自动发现）",26,262,530,25);
-  Add(ip,"",26,290,260,30);
-  Add(auto,"登录 Windows 后自动启动",26,332,500,32).Checked=true;
-  Add(status,"仅为当前用户安装。只读访问片库，不改写弹弹play 播放记录。",26,377,535,50);
-  Add(apply,"安装并连接",355,436,200,46).Click+=async(s,e)=>await Install();
+  Add(new Label(),"共享视频目录（可添加多个，包含各自的子目录）",26,186,535,24);
+  Add(roots,"",26,213,436,97);roots.HorizontalScrollbar=true;
+  Add(new Button(),"添加…",472,212,84,34).Click+=(s,e)=>{using(var d=new FolderBrowserDialog()){
+   d.Description="请选择愿意共享的视频目录";if(d.ShowDialog()==DialogResult.OK)AddRoot(d.SelectedPath);
+  }};
+  Add(new Button(),"移除",472,258,84,34).Click+=(s,e)=>{if(roots.SelectedIndex>=0)roots.Items.RemoveAt(roots.SelectedIndex);};
+  Add(new Label(),"头显 IPv4 地址（选填，留空自动发现）",26,322,530,25);
+  Add(ip,"",26,350,260,30);
+  Add(auto,"登录 Windows 后自动启动",26,392,500,32).Checked=true;
+  Add(status,"仅为当前用户安装。只读访问片库，不改写弹弹play 播放记录。",26,437,535,50);
+  Add(apply,"安装并连接",355,496,200,46).Click+=async(s,e)=>await Install();
   apply.BackColor=Color.FromArgb(255,191,206);apply.FlatStyle=FlatStyle.Flat;
   FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};
   try{
    var cfg=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(work,"config.json")));
-   player.Text=(string)cfg["player"];library.Text=(string)cfg["library"];
+   player.Text=(string)cfg["player"];if(cfg.ContainsKey("libraries")){foreach(var path in (System.Collections.IEnumerable)cfg["libraries"])AddRoot((string)path);}else AddRoot((string)cfg["library"]);
   }catch{}
   if(player.Text=="")foreach(var p in Process.GetProcessesByName("dandanplay"))try{var path=Path.GetDirectoryName(p.MainModule.FileName);if(File.Exists(Path.Combine(path,"Cache","dandanplay.litedb"))&&File.Exists(Path.Combine(path,"LiteDB.dll")))player.Text=path;break;}catch{}
+ }
+ void AddRoot(string path){
+  path=Path.GetFullPath(path).TrimEnd('\\')+"\\";
+  foreach(string p in roots.Items)if(String.Equals(p,path,StringComparison.OrdinalIgnoreCase))return;
+  roots.Items.Add(path);
  }
  async Task Install(){
   if(busy)return;
   bool restart=false;
   try{
-   string dir=player.Text.Trim().Trim('"'),media=library.Text.Trim().Trim('"'),address=ip.Text.Trim();
+   string dir=player.Text.Trim().Trim('"'),address=ip.Text.Trim();
    if(dir!=""&&(!File.Exists(Path.Combine(dir,"Cache","dandanplay.litedb"))||!File.Exists(Path.Combine(dir,"LiteDB.dll"))))throw new Exception("请选择弹弹play 便携版目录，需包含 Cache 和 LiteDB.dll。");
-   if(!Directory.Exists(media))throw new Exception("请选择要同步的视频目录。");
+   var paths=new List<string>();foreach(string path in roots.Items){
+    if(!Directory.Exists(path))throw new Exception("目录不可用，请检查或移除 "+path);
+    paths.Add(path);
+   }
+   if(paths.Count==0)throw new Exception("请选择要同步的视频目录。");
    if(address!=""&&!System.Text.RegularExpressions.Regex.IsMatch(address,@"^\d{1,3}(\.\d{1,3}){3}$"))throw new Exception("请填写局域网 IPv4 地址或留空。");
-   var cfg=json.Serialize(new{player=dir==""?"":Path.GetFullPath(dir),library=Path.GetFullPath(media).TrimEnd('\\')+"\\",writeback=false});
+   var cfg=json.Serialize(new{player=dir==""?"":Path.GetFullPath(dir),library=paths[0],libraries=paths.ToArray(),writeback=false});
    busy=true;apply.Enabled=false;status.Text="正在准备运行环境…";
    restart=Worker()!=null;
    Stop();
@@ -122,7 +137,7 @@ class Wizard:Form {
     if(auto.Checked)k.SetValue("BanYingConnect",Quote(installed)+" /run");else k.DeleteValue("BanYingConnect",false);
    }
    using(var k=Registry.CurrentUser.CreateSubKey(appKey)){
-    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.5.0");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
+    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.6.0");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
    }
    await Task.Run(()=>Start());
    restart=false;busy=false;

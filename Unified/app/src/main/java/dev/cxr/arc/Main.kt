@@ -65,7 +65,7 @@ fun mainApp(scope: SpatialAppScope) = with(scope) {
 fun Cinema() {
     val host = LaunchActivity.current ?: return
     val request = host.intent
-    val mp = remember { MediaPlayer() }
+    val mp = remember { CinemaPlayer() }
     var playbackSurface by remember { mutableStateOf<android.view.Surface?>(null) }
     var texture by remember { mutableStateOf<SurfaceRenderTexture?>(null) }
     var transform by remember { mutableStateOf<TransformComponent?>(null) }
@@ -370,7 +370,7 @@ fun Cinema() {
                 folderRetry=0
                 browsing=true
             }
-            "other" -> host.openVideos()
+            "other" -> run{sideOpen=true;side.web.evaluateJavascript("browseMedia()",null)}
             "return" -> {
                 if(empty)host.finish() else {
                     browsing=false
@@ -387,13 +387,13 @@ fun Cinema() {
             "screenReset" -> {zoom=100;distance=300}
             "screenDrag" -> screenDrag=true
             "screenRelease" -> screenDrag=false
-            "play" -> if(browsing){if(empty)host.openVideos() else act("return")}else if(ready){
+            "play" -> if(browsing){if(empty)run{sideOpen=true;side.web.evaluateJavascript("browseMedia()",null)} else act("return")}else if(ready){
                 if(playing) mp.pause() else {
                     if(ended){ended=false;status="";seek(0)}
                     mp.start()
                 }
                 playing=mp.isPlaying
-            }else if(empty)host.openVideos()
+            }else if(empty)run{sideOpen=true;side.web.evaluateJavascript("browseMedia()",null)}
             "exit" -> host.finish()
             "back" -> seek(position-10000)
             "forward" -> seek(position+10000)

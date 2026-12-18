@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="dev.cxr.byp.banying.PROGRESS"/>
     <queries><provider android:authorities="dev.cxr.byp.banying.progress"/></queries>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
     <permission android:name="dev.cxr.byp.banying.PROGRESS" android:protectionLevel="signature"/>
     <application android:allowBackup="false" android:usesCleartextTraffic="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

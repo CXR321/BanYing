@@ -12,8 +12,8 @@ android {
         applicationId = "dev.cxr.byp.banying"
         minSdk = 35
         targetSdk = 35
-        versionCode = 20
-        versionName = "3.5.3"
+        versionCode = 22
+        versionName = "3.6.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
@@ -46,6 +46,7 @@ android {
 }
 
 dependencies {
+    if(file("libs/libvlc-all-3.6.5.aar").isFile) implementation(files("libs/libvlc-all-3.6.5.aar")) else implementation("org.videolan.android:libvlc-all:3.6.5@aar")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("io.github.webrtc-sdk:android:150.7871.10@aar")

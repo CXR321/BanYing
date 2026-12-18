@@ -80,7 +80,7 @@ fun Cinema() {
     val host = LaunchActivity.current ?: return
     val room = Room.active ?: return
     val screen=remember { Entity() }
-    val mp = remember { ScreenPlayer(host,screen) }
+    val mp = remember { RoomPlayer(host,screen) }
     var texture by remember { mutableStateOf<SurfaceRenderTexture?>(null) }
     var transform by remember { mutableStateOf<TransformComponent?>(null) }
     var ready by remember { mutableStateOf(false) }

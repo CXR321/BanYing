@@ -4,14 +4,14 @@ module.exports=function link(token,port,update,readBlock){
  let control,data,stream,ack,peer='',n=0
  async function discover(){
  try{
- if(!control?.readyForApp){const ips=[...new Set([...candidates(),saved.ip])];const ip=ips[n++%ips.length];if(ip!==peer){control?.destroy();stream?.destroy();data?.destroy();peer=ip}}
+ if(!control?.readyForApp){const ips=[...new Set([saved.ip,...candidates()])];const ip=ips[n++%ips.length];if(ip!==peer){control?.destroy();stream?.destroy();data?.destroy();peer=ip}}
  if(peer){
  if(!control||control.destroyed)control=dial(peer,'api')
  if(!stream||stream.destroyed)stream=dial(peer,'stream')
  if(!data||data.destroyed)data=dial(peer,'file')
  }
  }catch(e){console.error(e.message)}
- setTimeout(discover,4500)
+ setTimeout(discover,control?.readyForApp?1800:900)
  }
  function dial(host,mode){
  const socket=tls.connect({host,port:38752,rejectUnauthorized:false},()=>{
