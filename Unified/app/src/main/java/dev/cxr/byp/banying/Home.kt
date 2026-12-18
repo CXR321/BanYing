@@ -1,0 +1,227 @@
+package dev.cxr.byp.banying
+
+import android.app.Activity
+import android.content.*
+import android.net.Uri
+import android.os.Bundle
+import android.webkit.*
+import android.widget.Toast
+import org.json.*
+import java.io.ByteArrayInputStream
+import dev.cxr.duo.Lobby
+
+class Home:Activity(){
+    private lateinit var library:LibraryWindow
+    override fun onCreate(state:Bundle?){
+        super.onCreate(state)
+        library=LibraryWindow(this)
+        setContentView(library.web)
+    }
+    override fun onActivityResult(code:Int,result:Int,data:Intent?){
+        super.onActivityResult(code,result,data)
+        if(code==32||code==33)window.decorView.visibility=android.view.View.VISIBLE
+        if(code==31 && result==RESULT_OK)library.file(data?.data)
+    }
+    override fun onResume(){super.onResume();library.resume()}
+    override fun onPause(){library.pause();super.onPause()}
+    override fun onBackPressed(){library.web.evaluateJavascript("window.back?.()"){if(it!="true")finish()}}
+    override fun onDestroy(){library.dispose();super.onDestroy()}
+}
+
+class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?=null,
+    private val cast:((Intent)->Unit)?=null,private val fold:(()->Unit)?=null):ContextWrapper(host){
+    val web=WebView(host)
+    private val link get()=Link.shared(host)
+    private val pairing=Pairing(host){event,value->
+        if(!disposed)web.evaluateJavascript("window.pairStatus?.("+JSONObject.quote(event)+","+JSONObject.quote(value)+")",null)
+    }
+    private val nonce=java.util.UUID.randomUUID().toString()
+    private val picking=room!=null
+    private val spatial=fold!=null
+    @Volatile private var base=room?.film?.id?:0
+    private var sending=false
+    private var disposed=false
+    private var fileBase=0
+    fun changed(id:Int){
+        if(disposed || id==base)return
+        base=id;sending=false
+        web.evaluateJavascript("window.projected?.($id)",null)
+    }
+    private fun share(uri:Uri,expected:Int){
+        val r=room?:return
+        if(sending || (r.film?.id?:0)!=expected || r.closed)return
+        if(!r.host && !r.guestEnabled){
+            Toast.makeText(host,"对方暂不支持访客选片",Toast.LENGTH_SHORT).show();return
+        }
+        sending=true
+        web.evaluateJavascript("sharing(true)",null)
+        kotlin.concurrent.thread(name="RoomSelect"){
+            runCatching{r.publish(uri,expected)}.onFailure{
+                android.util.Log.w("BanHome","cast failed "+it.javaClass.simpleName)
+                host.runOnUiThread{
+                    if(!disposed && base==expected){
+                        sending=false
+                        web.evaluateJavascript("sharing(false)",null)
+                    }
+                }
+            }
+        }
+    }
+    private val catalog=java.util.concurrent.ConcurrentHashMap<String,Long>()
+    private fun reply(data:ByteArray,mime:String="application/json")=WebResourceResponse(mime,"utf-8",ByteArrayInputStream(data))
+    private fun json(obj:Any)=reply(obj.toString().toByteArray())
+    private fun route(r:WebResourceRequest):WebResourceResponse{
+        val u=r.url
+        val path=u.path.orEmpty()
+        fun arg(k:String)=u.getQueryParameter(k).orEmpty()
+        fun bad()=WebResourceResponse("text/plain","utf-8",503,"Offline",emptyMap(),ByteArrayInputStream(byteArrayOf()))
+        if(u.scheme!="https"||u.host!="banying.invalid"||r.isForMainFrame)return bad()
+        try{
+            if(path.matches(Regex("/img/[a-fA-F0-9]{32,40}"))){
+                val cache=java.io.File(cacheDir,path.substringAfterLast('/'))
+                if(cache.exists())return reply(cache.readBytes(),"image/jpeg")
+                if(link.control==null)return bad()
+                val bytes=link.request(path,false)
+                if(bytes.isEmpty())return bad()
+                if(bytes.size<2000000)cache.writeBytes(bytes)
+                return reply(bytes,"image/jpeg")
+            }
+            if(r.requestHeaders.entries.none{it.key.equals("X-Session",true)&&it.value==nonce})return bad()
+            when(path){
+                "/local"->{
+                    link.scan()
+                    val list=JSONArray()
+                    for((name,uri) in link.files.entries.toList()){
+                        if(!name.matches(Regex(".*[.](mp4|mkv|m4v|webm|mov|avi|ts|wmv|flv|m2ts|mts|mpg|mpeg|3gp|ogv)",RegexOption.IGNORE_CASE)))continue
+                        val key=Regex("-([a-f0-9]{8}) 原片").find(name)?.groupValues?.get(1)
+                        val obj=JSONObject().put("name",name).put("num",ContentUris.parseId(uri))
+                        if(key!=null)obj.put("history",Watch.latest(this,key))
+                        list.put(obj)
+                    }
+                    for(grant in documents()){
+                        val name=runCatching{contentResolver.query(grant.uri,arrayOf("_display_name"),null,null,null)?.use{if(it.moveToFirst())it.getString(0) else null}}.getOrNull()?:continue
+                        if(!name.matches(Regex(".*[.](mp4|mkv|m4v|webm|mov|avi|ts|wmv|flv|m2ts|mts|mpg|mpeg|3gp|ogv)",RegexOption.IGNORE_CASE)))continue
+                        val num=-1L-(grant.uri.toString().hashCode().toLong() and 0xffffffffL)
+                        docs[num]=grant.uri
+                        list.put(JSONObject().put("name",name).put("num",num))
+                    }
+                    return json(JSONObject().put("paired",link.key!=null).put("files",list))
+                }
+                "/state","/list","/sync","/add"->{
+                    if(link.control==null)return bad()
+                    val id=arg("id")
+                    val url=if(path=="/add"){require(catalog.containsKey(id));"/add?mode=raw&id="+id}else path
+                    val bytes=link.request(url,path=="/add"||path=="/sync")
+                    if(bytes.isEmpty())return bad()
+                    if(path=="/list"){
+                        val all=JSONArray(String(bytes))
+                        catalog.clear()
+                        for(i in 0 until all.length()){
+                            val x=all.getJSONObject(i)
+                            val key=x.getString("id")
+                            if(key.matches(Regex("[a-f0-9-]{36}")))catalog[key]=x.optLong("size")
+                        }
+                    }
+                    return reply(bytes)
+                }
+                "/action"->{
+                    val cmd=arg("cmd")
+                    val id=arg("id")
+                    val num=arg("num").toLongOrNull()
+                    val uri=if(num!=null && num<0){checkNotNull(docs[num])}else if(num!=null){
+                        require(link.files.values.any{ContentUris.parseId(it)==num})
+                        Uri.parse("content://dev.cxr.byp.banying.progress/videos/"+num)
+                    }else if(id.isNotEmpty()){
+                        val len=checkNotNull(catalog[id])
+                        require(len>0&&link.stream?.isClosed==false)
+                        Uri.parse("content://dev.cxr.byp.banying.progress/stream/$id/$len")
+                    }else null
+                    val code=arg("code")
+                    val expected=arg("generation").toIntOrNull()
+                    val sec=arg("sec").toIntOrNull()?.coerceIn(0,86400)?:0
+                    host.runOnUiThread{
+                        if(!disposed&&!host.isFinishing&&!host.isDestroyed)runCatching{
+                            when(cmd){
+                                "forget"->if(num!=null && num<0 && uri!=null){
+                                    contentResolver.releasePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    docs.remove(num)
+                                    web.evaluateJavascript("wake()",null)
+                                }
+                                "pair"->if(!spatial)pairing.begin()
+                                "approve"->if(!spatial)pairing.confirm(code)
+                                "endPair"->pairing.cancel()
+                                "installer"->if(!spatial)pairing.export()
+                                "file"->{fileBase=base;host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"),31)}
+                                "manage"->if(!spatial)startActivity(Intent(host,Shelf::class.java))
+                                "back"->fold?.invoke()
+                                "leave"->if(picking)host.finish()
+                                "play"->if(uri!=null && (!picking || expected==base))show(uri,id,sec,arg("title"),arg("queue"))
+                                "create","join","advanced"->if(!spatial)lobby(cmd,code)
+                            }
+                        }.onFailure{Toast.makeText(this,"无法打开，请重试",Toast.LENGTH_SHORT).show()}
+                    }
+                    return json(JSONObject())
+                }
+            }
+        }catch(e:Exception){android.util.Log.w("BanHome","$path "+e.javaClass.simpleName)}
+        return bad()
+    }
+    private fun documents()=contentResolver.persistedUriPermissions.filter{it.isReadPermission && !android.provider.DocumentsContract.isTreeUri(it.uri)}.sortedByDescending{it.persistedTime}.take(40)
+    private val docs=java.util.concurrent.ConcurrentHashMap<Long,Uri>()
+    private fun lobby(mode:String,code:String){
+        host.window.decorView.visibility=android.view.View.GONE
+        host.startActivityForResult(Intent(this,Lobby::class.java).putExtra("mode",mode).putExtra("digits",code),33)
+    }
+    private fun show(uri:Uri,id:String="",sec:Int=0,title:String="",queue:String=""){
+        if(picking){share(uri,base);return}
+        val v=Intent(this,dev.cxr.arc.platform.LaunchActivity::class.java).setDataAndType(uri,"video/*").putExtra("sec",sec)
+        if(id.matches(Regex("[a-f0-9-]{36}"))){
+            v.putExtra("id",id)
+            v.clipData=ClipData.newRawUri("番映",uri)
+            val meta=JSONArray().put(JSONArray().put(id).put(title).put(sec))
+            val next=runCatching{JSONArray(queue)}.getOrNull()
+            if(next!=null)for(i in 0 until minOf(next.length(),24)){
+                val row=next.optJSONArray(i)?:continue
+                val key=row.optString(0)
+                if(!key.matches(Regex("[a-f0-9-]{36}")))continue
+                val file=row.optLong(3,0)
+                val source=if(file>0 && link.files.values.any{ContentUris.parseId(it)==file})Uri.parse("content://dev.cxr.byp.banying.progress/videos/$file")
+                    else if(catalog[key]!=null && link.stream?.isClosed==false)Uri.parse("content://dev.cxr.byp.banying.progress/stream/$key/"+catalog[key])
+                    else continue
+                v.clipData!!.addItem(ClipData.Item(source))
+                meta.put(JSONArray().put(key).put(row.optString(1).take(128)).put(row.optInt(2).coerceIn(0,86400)))
+            }
+            v.putExtra("episodes",meta.toString())
+        }
+        if(spatial){cast?.invoke(v);return}
+        host.startActivityForResult(v,32)
+        host.window.decorView.visibility=android.view.View.GONE
+    }
+    fun file(uri:Uri?){
+        if(uri?.scheme!="content" || fileBase!=base)return
+        runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)}
+        show(uri)
+    }
+    init{
+        // PICO attachment panels do not composite the hardware WebView layer.
+        if(spatial)web.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE,null)
+        web.setBackgroundColor(0xff101015.toInt())
+        web.settings.apply{javaScriptEnabled=true;domStorageEnabled=true;allowFileAccess=false;allowContentAccess=false}
+        web.webViewClient=object:WebViewClient(){
+            override fun shouldOverrideUrlLoading(view:WebView,r:WebResourceRequest)=true
+            override fun shouldInterceptRequest(view:WebView,r:WebResourceRequest):WebResourceResponse?=if(r.isForMainFrame && r.url.scheme=="data")null else route(r)
+        }
+        web.webChromeClient=object:WebChromeClient(){
+            override fun onConsoleMessage(m:ConsoleMessage):Boolean{
+                if(m.messageLevel()==ConsoleMessage.MessageLevel.ERROR)android.util.Log.w("BanHome","web error at "+m.lineNumber()+" "+m.message().take(100))
+                return true
+            }
+        }
+        val html=assets.open("home.html").bufferedReader().use{it.readText()}.replace("__SESSION__",nonce).replace("__PICK__",picking.toString())
+            .replace("__FILM__",base.toString()).replace("__HOST__",(room?.host==true).toString()).replace("__SIDE__",spatial.toString())
+        web.loadDataWithBaseURL("https://banying.invalid/",html,"text/html","utf-8",null)
+    }
+    fun resume(){web.onResume();web.evaluateJavascript("window.wake?.()",null)}
+    fun pause(){web.evaluateJavascript("window.sleepPage?.()",null);web.onPause()}
+    fun dispose(){disposed=true;pairing.cancel();web.destroy()}
+}

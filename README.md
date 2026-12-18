@@ -1,47 +1,59 @@
-# 番映 BanYing
+# 番映 · PICO 影院
 
-在 PICO 上翻看 Windows 弹弹play 片库，把选中的剧集带进曲幕影院。原片和弹幕分开传输，观影时可以随时关闭弹幕，离开电脑也能继续看。
+在 PICO Space Pro 看头显视频、浏览电脑文件，或与朋友进入双人放映室。双人观影时，双方都能从自己的片库选片投屏、换片、暂停和拖动进度。支持语音、指示光点和弹幕。
 
-**[下载 Windows 安装包和两个头显应用](https://github.com/CXR321/BanYing/releases/latest)**
+## [下载最新版](https://github.com/CXR321/BanYing/releases/latest)
 
-## 准备
+| 文件 | 用途 |
+| --- | --- |
+| [BanYing-3.5.0.apk](https://github.com/CXR321/BanYing/releases/download/v3.5.0/BanYing-3.5.0.apk) | 装在头显。单人、双人及电脑片库都在这一个应用中 |
+| [BanYing-Setup-x64.exe](https://github.com/CXR321/BanYing/releases/download/v3.5.0/BanYing-Setup-x64.exe) | 需要串流或下载电脑视频时，在 Windows 10/11 x64 上运行一次。APK 内也有同一份程序 |
+| [SHA256SUMS.txt](https://github.com/CXR321/BanYing/releases/download/v3.5.0/SHA256SUMS.txt) | 核对下载文件的 SHA-256 |
 
-- Windows 10/11，弹弹play 便携版，已扫描本地动画目录。开发环境使用 18.3 系列，数据目录内含 `Cache/dandanplay.litedb`、`Config` 和 `LiteDB.dll`。
-- PICO 互联、支持 PICO Spatial SDK 6.3.4 的头显，曲幕影院需要 Android 15 / API 35 及以上、ARM64。没有验证旧系统。
-- [PowerShell 7](https://github.com/PowerShell/PowerShell/releases/latest)、[Node.js 22 或 24](https://nodejs.org/zh-cn/download) 和 [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools)。确保命令行能找到 pwsh 和 node。可将 platform-tools 文件夹放在 Setup.cmd 旁边。
+无需下载 GitHub 自动生成的 Source code 压缩包。当前版本在 PICO Space Pro 上验证，依赖 PICO 空间运行环境。Windows 安装程序尚无 Authenticode 签名，请使用本页链接或从官方发布的 APK 导出，核对校验值。
 
-## 第一次使用
+## 只用头显
 
-1. 下载 Release 中的 **BanYing-Windows.zip** 并完整解压到可写的固定目录。GitHub 的 Source code 压缩包不含 APK。
-2. 打开头显开发者模式和 USB 调试，通过 USB 连接电脑并在头显授权。已连接无线 ADB 也可以。确保只有一台已授权设备。
-3. 双击 **Setup.cmd**，输入弹弹play 安装目录和要共享的动画根目录。按提示选择是否写回数据库、是否登录时自动启动。脚本安装两个 APK，并为这台电脑单独生成证书。
-4. 连接 PICO 互联，打开头显中的「番映」。选中剧集，点「传原片＋弹幕」。完成后从「头显文件」进入「曲幕影院」。平时无需 ADB。单独安装 Cinema.apk 也可以通过系统打开本地视频，但片库和进度服务需配套应用。
+安装 APK，打开番映。选「打开头显视频」即可单人播放。点「一起看」创建或加入房间，连接后再选片。没有影片也可以等朋友投屏。需要使用语音时再授予麦克风权限。
 
-用 Start.cmd 启动后台，Stop.cmd 停止。启用登录启动后，后台等待网络可用再运行。取消登录启动可在 Windows 的 shell:startup 文件夹删除 BanYing.lnk。升级时先停止服务，用新版本覆盖程序文件，保留 Shelf/work，再运行 Setup.cmd。
+左侧番映窗口可浏览片库、搜索和选集。点击「投到放映室」并确认后双方一起播放，浏览片库不打断当前影片。点「收起」隐藏片库，用控制栏的「番映」重新展开。房间码需要联网，远程直连成功率取决于双方网络。请只把房间码发给信任的人。
 
-## 播放与同步
+## 第一次连接电脑
 
-- 影院支持曲率、大小、居中、倍速、选集和躺姿观看。解码能力取决于头显系统。部分格式、音轨和外挂字幕可能无法播放。
-- 弹幕来自电脑上弹弹play 的本地缓存。没有弹幕时，先在电脑加载该集，再点「更新弹幕」。自动更新默认开启，缓存超过一小时或缺失时尝试同步。部分第三方来源通过日志时间和条数匹配，可能漏配或错配。
-- 正片按文件名尾部编号匹配，保留编号和「原片」标记。曲幕影院和番映约每 5 秒保存进度，重连后回传。原生影院不回传。断线或系统限制后台时，重新打开番映即可继续同步。
-- 默认只读。启用写回后，电脑端等待弹弹play 退出并释放数据库，按最新时间更新 recentplays 和 libraryfiles。不会修改账号追番状态。首次启用前请自行备份数据库。程序约每 24 小时在写入前保留一次本地快照，位置为 Shelf/work/before-write。弹弹play 升级后建议先在只读模式验证兼容性。
+1. 在 Windows 安装并打开 [PICO 互联](https://www.picoxr.com/cn/software/pico-connect)，连接头显。请让电脑与头显在可互相访问的可信局域网内。
+2. 打开头显番映，选择右上角「连接电脑」→「首次连接 Windows」。电脑端可直接下载上面的 EXE。已有 APK 的用户也可以选「保存内置安装包」，将头显 Download 目录中的 EXE 通过 USB 文件传输复制到电脑。两种方法任选一种。
+3. 在电脑上打开安装程序，选择**要共享的视频文件夹**。该目录及其子目录中的受支持视频都可被配对头显读取和保存。请勿选择整个磁盘或包含私人文件的目录。
+4. 弹弹play 便携版目录可以留空。需要番剧信息和缓存弹幕时，选择自己信任的弹弹play 目录，里面应有 LiteDB.dll 和 Cache。程序会尝试识别已打开的便携版。只读访问，不回写弹弹play 数据库。
+5. 头显点「开始配对」，电脑点「安装并连接」。两边的 8 位校验码一致时，先在电脑点「是」，再在头显确认。配对码与观影房间码用途不同。陌生请求请拒绝。
+6. 保留默认的「登录 Windows 后自动启动」。以后登录 Windows，连接 PICO 互联并打开番映，服务会自动重连。首次索引大目录可能需要稍等。
 
-## 隐私和排错
+安装程序内含 Node.js 运行时，使用 Windows 自带的 PowerShell。普通用户无需单独安装开发工具，无需 ADB 或开发者模式。PC 安装程序需本人在电脑上运行，头显不会自动执行电脑程序。
 
-只在可信设备与网络上配对。电脑端监听本机 127.0.0.1 的 38751 端口，根据 PICO 互联进程的连接发现头显，通过 TLS 和固定证书连接头显 TCP 38752。若一直等待连接，请检查 PICO 互联、局域网连通性和防火墙的应用权限。无需关闭防火墙。电脑端日志在 Shelf/work/bridge.log。
+## 串流与下载
 
-**不要分享 Shelf/work**。其中包含本机配对凭据、片库路径、历史和备份。换电脑时重新配对。安装脚本只在已授权的 ADB 会话下配置头显。此项目为独立开发，与 PICO 和弹弹play 官方无隶属关系。安装包不含影片、弹幕或弹弹play 程序。
+![电脑文件里的串流和下载](Unified/computer-files.jpg)
 
-## 源码构建
+打开「电脑文件」，按文件夹进入。选择「串流播放」可直接看电脑原片，选择「下载」会保存到头显 Download/番映，完成后可从「头显」离线观看。双人房间里同样可以浏览电脑文件并投屏。朋友只能接收你投屏的内容，不能浏览你的目录。
 
-使用 JDK 17、Android SDK 35、Build Tools 35.0.0 和 PowerShell 7。设置 JAVA_HOME、ANDROID_HOME、BANYING_STORE（本机签名密钥库路径）和 BANYING_PASSWORD（密钥库密码）。两个 APK 必须使用同一证书。请使用自己的签名，避免提交密钥。
+不要求弹弹play 收录影片。支持列出 MP4、MKV、MOV、M4V、WebM、AVI、TS、M2TS、MTS、WMV、FLV、MPG、MPEG、3GP 和 OGV。原片不转码，实际播放受头显解码能力和网络带宽限制。未匹配的视频可能没有封面、分集信息或弹幕。下载时还会尝试复制同名外挂字幕，字幕格式的播放支持有差异。
+
+## 常见问题
+
+- **自动发现失败**　保持头显配对窗口打开，在电脑端填入头显显示的局域网 IPv4 地址后重试。检查网络隔离和防火墙。请勿将配对或片库端口暴露到公网。
+- **没看到新增文件**　在「电脑文件」点击刷新。连接期间后台也会定时更新。确认视频位于所选目录内，且当前 Windows 用户有权读取该文件。符号链接和目录联接会跳过。
+- **更换共享目录或电脑**　重新打开安装程序并重新配对。新的配对会替换旧连接。程序按当前 Windows 用户安装在 `%LOCALAPPDATA%\BanYingConnect`，可从 Windows 已安装的应用中卸载。卸载前请结束传输。不要分享 work 目录。
+- **旧版本升级**　旧公开版用户可以尝试覆盖安装，先备份重要影片。旧版电脑程序需要停止后再使用新版安装程序。开发预览版使用不同签名，不能直接与公开版互相覆盖。出现签名冲突时不要直接卸载，以免丢失应用数据。
+
+## 源码与构建
+
+[Unified](Unified) 是 3.5 的 Android 工程，含头显端源码和 [Windows 互联源码](Unified/Windows)。根目录旧版 Arc、Shelf 和 Setup.cmd 仅供旧版维护。旧版使用说明见 [旧版文档](README-legacy.md)。原始模板许可见 [Arc/LICENSE-MIT](Arc/LICENSE-MIT)。
+
+在 Windows x64 上准备 JDK 17、Android SDK 35、PowerShell 7、.NET Framework 4.x 编译器以及带有效签名和 LICENSE 的官方 Node.js 24 x64 发行包。构建命令如下。
 
 ```powershell
-pwsh -File Shelf/build.ps1
-Set-Location Arc
-./gradlew.bat :app:assembleRelease
-& "$env:ANDROID_HOME/build-tools/35.0.0/apksigner.bat" sign --ks "$env:BANYING_STORE" --ks-pass env:BANYING_PASSWORD --out ../Cinema.apk app/build/outputs/apk/release/app-release-unsigned.apk
-Set-Location ..
+Set-Location Unified
+pwsh -NoProfile -File .\Windows\build.ps1
+.\gradlew.bat assembleRelease
 ```
 
-生成 Shelf/Banying.apk 和 Cinema.apk 后即可运行 Setup.cmd。Arc 目录保留原始模板许可。
+Windows 安装程序生成在 `app/src/main/assets/BanYing-Setup-x64.exe`，随后打进 APK。发布版 APK 需自行签名。仓库不含发布私钥、设备证书或用户片库。安装程序包含 Node.js 许可文件。

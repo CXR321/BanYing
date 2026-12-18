@@ -1,0 +1,6 @@
+*.exe
+**/work/
+build/
+*.zip
+*.apk
+local.properties
