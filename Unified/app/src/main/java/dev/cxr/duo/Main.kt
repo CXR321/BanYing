@@ -78,9 +78,9 @@ fun mainApp(scope: SpatialAppScope) = with(scope) {
 @Composable
 fun Cinema() {
     val host = LaunchActivity.current ?: return
-    val room = Room.active ?: return
+    val room = remember(host){Room.active} ?: return
     val screen=remember { Entity() }
-    val mp = remember { RoomPlayer(host,screen) }
+    val mp = remember { RoomPlayer(host) }
     var texture by remember { mutableStateOf<SurfaceRenderTexture?>(null) }
     var transform by remember { mutableStateOf<TransformComponent?>(null) }
     var ready by remember { mutableStateOf(false) }
@@ -112,7 +112,14 @@ fun Cinema() {
         if(sideOpen){side.resume();delay(350);place()} else side.pause()
     }
     val panelWidth=LocalPhysicalLengthConverter.current.dpToLength(900.dp,LengthUnit.Meters)
-    var size by remember { mutableIntStateOf(prefs.getInt("size",1)) }
+    val oldZoom=listOf(82,100,125)[prefs.getInt("size",1).coerceIn(0,2)]
+    var zoom by remember { mutableIntStateOf(prefs.getInt("zoom",oldZoom).coerceIn(45,200)) }
+    var distance by remember { mutableIntStateOf(prefs.getInt("distanceCm",300).coerceIn(160,800)) }
+    var tilt by remember { mutableIntStateOf(prefs.getInt("tiltDeg",0).coerceIn(-45,60)) }
+    var screenDrag by remember { mutableStateOf(false) }
+    LaunchedEffect(zoom,distance,tilt,screenDrag){
+        if(!screenDrag)prefs.edit().putInt("zoom",zoom).putInt("distanceCm",distance).putInt("tiltDeg",tilt).apply()
+    }
     var curve by remember { mutableIntStateOf(prefs.getInt("curve",1)) }
     var mic by remember { mutableStateOf(false) }
     val companion=remember{Companion(room)}
@@ -189,11 +196,11 @@ fun Cinema() {
     }
     val scope=rememberCoroutineScope()
     val tracker=remember { HMDTrackingProvider() }
-    LaunchedEffect(root,foreground,current,ready,browsing,size,curve,aspect,showFriend){
+    LaunchedEffect(root,foreground,current,ready,browsing,zoom,distance,curve,aspect,showFriend){
         val anchor=root?:return@LaunchedEffect
         val id=current?.id?:return@LaunchedEffect
         if(!ready || browsing || !foreground)return@LaunchedEffect
-        val shape=CinemaSurface(size,curve,aspect)
+        val shape=CinemaSurface(1,curve,aspect,zoom/100f,distance/100f)
         try{
             while(isActive && room.connected && current?.id==id){
                 val now=android.os.SystemClock.elapsedRealtime()
@@ -207,11 +214,14 @@ fun Cinema() {
     var base by remember { mutableStateOf<Quat?>(null) }
     var trim by remember { mutableIntStateOf(0) }
     var centering by remember { mutableStateOf<Job?>(null) }
+    var hallAnchor by remember { mutableStateOf<Entity?>(null) }
     fun rotateBy(degrees:Int){
         val q=base ?: return
         trim=degrees.coerceIn(-90,90)
-        root?.components?.get(TransformComponent::class.java)?.setQuaternion(q*roll(trim*PI.toFloat()/180f))
+        root?.components?.get(TransformComponent::class.java)?.setQuaternion(q*roll(trim*PI.toFloat()/180f)*projectionPitch(tilt/6.2f))
+        hallAnchor?.components?.get(TransformComponent::class.java)?.setQuaternion(projectionPitch(-tilt/6.2f)*roll(-trim*PI.toFloat()/180f)*projectionPitch(-1f))
     }
+    LaunchedEffect(tilt,root){rotateBy(trim)}
     fun center(source:String="manual") {
         companion.stop();headSeconds=0
         val target=root ?: return
@@ -257,8 +267,8 @@ fun Cinema() {
         Log.i("DuoCinema","recenter subscribed")
         onDispose { recenter.unregister(listener);centering?.cancel() }
     }
-    fun meshName()=listOf(54,64,76)[size].toString()+"-"+curve+".obj"
-    LaunchedEffect(size,curve,film){
+    fun meshName()="64-"+curve+".obj"
+    LaunchedEffect(curve,film){
         val v=film ?: return@LaunchedEffect
         val key=meshName()
         if(key==applied)return@LaunchedEffect
@@ -272,25 +282,16 @@ fun Cinema() {
         }catch(e:CancellationException){throw e}
         catch(e:Exception){
             Log.e("DuoCinema","screen update failed",e)
-            size=prefs.getInt("size",1);curve=prefs.getInt("curve",1)
+            curve=prefs.getInt("curve",1)
             status="银幕切换失败，保留原设置"
             return@LaunchedEffect
         }
-        prefs.edit().putInt("size",size).putInt("curve",curve).apply()
-        Log.i("DuoCinema","size=$size curve=$curve")
+        prefs.edit().putInt("curve",curve).apply()
+        Log.i("DuoCinema","curve=$curve")
     }
     LaunchedEffect(visible,remote){ remote?.enabled=visible }
-    LaunchedEffect(remote,size,curve,aspect,panelWidth,browsing,ready){
-        val tr=remote?.components?.get(TransformComponent::class.java) ?: return@LaunchedEffect
-        val half=Math.toRadians(listOf(54.0,64.0,76.0)[size]*.5)
-        val arc=half*listOf(0.0,.4,.72,1.0)[curve]
-        val slope=kotlin.math.tan(half)*(if(arc==0.0)1.0 else arc/kotlin.math.sin(arc))/aspect
-        val width=1.85f
-        val depth=2.35f
-        val drop=depth*slope.toFloat()+.08f+width*346f/1800f
-        tr.setScaleVector(Vector3(width/panelWidth))
-        tr.setPosition(Vector3(0f,if(browsing || !ready)0f else -drop,-depth))
-    }
+    LaunchedEffect(visible,remote){ remote?.enabled=visible }
+    dev.cxr.arc.Projection(transform,dmTransform,hit,remote,zoom,distance,aspect,curve,panelWidth,!ready,browsing,settings,screenDrag)
     var playbackSurface by remember { mutableStateOf<android.view.Surface?>(null) }
     LaunchedEffect(hall,environment,current,playing,ready,playbackSurface){
         val h=hall ?: return@LaunchedEffect
@@ -299,7 +300,7 @@ fun Cinema() {
         else if(playing && ready)playbackSurface?.let{h.follow(it)}
     }
     LaunchedEffect(stamp,playing,settings,dragging,countdown,playlist){
-        if(playing && !dragging && countdown==0 && !playlist){
+        if(playing && !dragging && !settings && countdown==0 && !playlist){
             delay(4000);visible=false;settings=false;playlist=false
         }
     }
@@ -327,7 +328,7 @@ fun Cinema() {
         visible=true
         when(cmd){
             "play" -> if(ready)sync.command(if(sync.wanted)"P 0" else "P 1")
-            "exit" -> host.finish()
+            "exit" -> host.leaveRoom()
             "back" -> seek(position-10000)
             "forward" -> seek(position+10000)
             "settings" -> {settings=!settings;playlist=false}
@@ -337,6 +338,9 @@ fun Cinema() {
             "retry" -> {current=null;sync.unload(false)}
             "pickFirst" -> if(items.isNotEmpty())publish(items.first().uri)
             "light" -> {environment=(environment+1)%3;prefs.edit().putInt("environment",environment).apply()}
+            "left" -> rotateBy(trim+1)
+            "right" -> rotateBy(trim-1)
+            "level" -> rotateBy(0)
             "timer" -> countdown=3
             "center" -> {countdown=0;center();settings=false}
             "drag" -> dragging=true
@@ -348,33 +352,61 @@ fun Cinema() {
                 companion.headUntil=if(headSeconds>0)0L else android.os.SystemClock.elapsedRealtime()+8000L
                 if(companion.headUntil!=0L){settings=false;visible=false}
             }
-            else -> if(cmd.startsWith("size")) size=cmd.last().digitToInt()
+            "larger" -> zoom=(zoom+5).coerceAtMost(200)
+            "smaller" -> zoom=(zoom-5).coerceAtLeast(45)
+            "near" -> distance=(distance-10).coerceAtLeast(160)
+            "far" -> distance=(distance+10).coerceAtMost(800)
+            "screenReset" -> {zoom=100;distance=300;tilt=0;rotateBy(0)}
+            "tiltUp" -> tilt=(tilt+1).coerceAtMost(60)
+            "tiltDown" -> tilt=(tilt-1).coerceAtLeast(-45)
+            "screenDrag" -> screenDrag=true
+            "screenRelease" -> screenDrag=false
+            else -> if(cmd.startsWith("zoom:")) zoom=cmd.substringAfter(':').toInt().coerceIn(45,200)
+                    else if(cmd.startsWith("depth:")) distance=cmd.substringAfter(':').toInt().coerceIn(160,800)
+                    else if(cmd.startsWith("tilt:")) tilt=cmd.substringAfter(':').toInt().coerceIn(-45,60)
                     else if(cmd.startsWith("curve")) curve=cmd.last().digitToInt()
         }
     }
     val action by rememberUpdatedState<(String)->Unit>(::act)
+    var heldAdjustment by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(settings,browsing){if(!settings || browsing){screenDrag=false;heldAdjustment=null}}
+    LaunchedEffect(heldAdjustment,settings,browsing){
+        val cmd=heldAdjustment ?: return@LaunchedEffect
+        if(!settings || browsing)return@LaunchedEffect
+        delay(420)
+        while(isActive && settings && heldAdjustment==cmd){
+            action(cmd)
+            delay(110)
+        }
+    }
     DisposableEffect(host){
         val provider=controller
         var prev=0
+        val sticks=dev.cxr.arc.ScreenSticks()
+        var queued:String?=null
         val listener=ControllerTrackingProvider.ControllerActionListener { state ->
             val l=state.left;val r=state.right
             companion.grip.update(l.gripPressed,r.gripPressed)
-            val stick=if(kotlin.math.abs(l.thumbstickValue.x)+kotlin.math.abs(l.thumbstickValue.y)>.6f) l.thumbstickValue else r.thumbstickValue
             val mask=(if(l.xButtonPressed||r.aButtonPressed) 1 else 0) or
                 (if(l.yButtonPressed||r.bButtonPressed) 2 else 0) or
-                (if(l.triggerPressed||r.triggerPressed) 4 else 0) or
-                (if(stick.x>.78f) 8 else if(stick.x< -.78f) 16 else if(stick.y>.78f) 32 else if(stick.y< -.78f) 64 else 0)
+                (if(l.triggerPressed||r.triggerPressed) 4 else 0)
             val edge=mask and prev.inv()
             prev=mask
-            if(edge!=0) host.runOnUiThread {
+            val editing=settings && !browsing
+            val cmd=sticks.update(editing,l.thumbstickPressed||r.thumbstickPressed,
+                l.thumbstickValue.x,l.thumbstickValue.y,r.thumbstickValue.x,r.thumbstickValue.y)
+            val repeat=if(editing)sticks.held else null
+            // Compare consecutive input samples, even when the UI thread is busy.
+            val changed=queued!=repeat
+            queued=repeat
+            if(edge!=0 || cmd!=null || changed)host.runOnUiThread {
+                heldAdjustment=if(settings && editing && !browsing)repeat else null
                 when{
                     edge and 1!=0 -> action("play")
                     edge and 2!=0 -> action("center")
                     edge and 4!=0 -> if(!visible) action("show") else stamp++
-                    edge and 8!=0 -> action("forward")
-                    edge and 16!=0 -> action("back")
-                    edge and 32!=0 -> action("size"+(size+1).coerceAtMost(2))
-                    edge and 64!=0 -> action("size"+(size-1).coerceAtLeast(0))
+                    cmd=="settings" -> if(!browsing)action(cmd)
+                    cmd!=null && editing==(settings && !browsing) -> action(cmd)
                 }
             }
         }
@@ -384,7 +416,11 @@ fun Cinema() {
     }
     DisposableEffect(mp) {
         host.command={action(it)}
-        host.onLeave={foreground=false;companion.stop();sync.background(true)}
+        host.onLeave={
+            heldAdjustment=null
+            if(ready && room.host)current?.let{room.pickerResume=it.id to mp.currentPosition}
+            foreground=false;companion.stop();sync.background(true)
+        }
         host.onReturn={foreground=true;sync.background(false)}
         onDispose {
             host.onLeave=null;host.onReturn=null;host.command=null
@@ -403,8 +439,6 @@ fun Cinema() {
             mp.open(surface,f.uri,stream,prepared={w,h->
                 if(w>0 && h>0){
                     aspect=w.toFloat()/h
-                    dmTransform?.setScaleVector(Vector3(1f,16f*h/(9f*w),1f))
-                    transform?.setScaleVector(Vector3(1f,16f*h/(9f*w),1f))
                 }
                 duration=mp.duration;status="";ready=true
                 sync.loaded()
@@ -457,10 +491,10 @@ fun Cinema() {
             delay(80)
         }
     }
-    SpatialView(modifier=Modifier.fillMaxSize().pointerInput(spatial,root,foreground,ready,browsing,size,curve,aspect,current){
+    SpatialView(modifier=Modifier.fillMaxSize().pointerInput(spatial,root,foreground,ready,browsing,zoom,distance,curve,aspect,current){
         val scene=spatial?:return@pointerInput
         val anchor=root?:return@pointerInput
-        val shape=CinemaSurface(size,curve,aspect)
+        val shape=CinemaSurface(1,curve,aspect,zoom/100f,distance/100f)
         val pinch=companion.pinch
         val down=mutableSetOf<Long>()
         // GazePinch is a system-targeted pointer. No raw eye/hand streams are opened.
@@ -484,9 +518,10 @@ fun Cinema() {
                     // Some input sources report only the view-plane x/y on drag.
                     // Recover depth by intersecting that line with the hit box.
                     val axis=anchor.convertRotationFrom(Quat(0f,0f,0f,1f),world).rotateVector(Vector3(0f,0f,1f))
-                    val p=if(abs(local.z+3.1f)>.01f && abs(axis.z)>.05f){
-                        val t=(-3.1f-local.z)/axis.z
-                        Vector3(local.x+t*axis.x,local.y+t*axis.y,-3.1f)
+                    val plane=distance/100f+.1f
+                    val p=if(abs(local.z+plane)>.01f && abs(axis.z)>.05f){
+                        val t=(-plane-local.z)/axis.z
+                        Vector3(local.x+t*axis.x,local.y+t*axis.y,-plane)
                     }else local
                     val eye=tracker.latestData?.hmdPose?.position?.let{anchor.convertPositionFrom(it,null)}
                     // The collision plane is behind the curved movie. Reproject from
@@ -504,7 +539,7 @@ fun Cinema() {
         AttachmentPanel("remote") {
             if(browsing && !room.closed) LibraryPanel(items,shelfAvailable,status,mic,{action(it)},{publish(it.uri)})
             else Deck(title,visible,playing,position,duration,if(countdown>0) "看向前方，$countdown 秒后居中" else status,
-                size,curve,headSeconds,showFriend,mic,settings,canPick,environment,dmOn,timeline!=null,!ready && !empty && status.contains("失败"),{action(it)},{seek((it*duration).toInt())})
+                zoom,distance,tilt,trim,curve,headSeconds,showFriend,mic,settings,canPick,environment,dmOn,timeline!=null,!ready && !empty && status.contains("失败"),{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->
         spatial=scene
@@ -516,6 +551,7 @@ fun Cinema() {
         val levelRoom=Entity()
         levelRoom.components[TransformComponent::class.java]=TransformComponent().apply{setQuaternion(projectionPitch(-1f))}
         group.addChild(levelRoom)
+        hallAnchor=levelRoom
         root=group
         transform=TransformComponent().also {
             screen.components[TransformComponent::class.java]=it

@@ -14,6 +14,16 @@ class LaserTest {
             grip.update(false,false);check(grip.side==0)
         }
     }
+    @Test fun extendedProjection(){
+        for(curve in 0..3)for(scale in listOf(.45f,1f,2f))for(depth in listOf(1.6f,3f,8f)){
+            val s=CinemaSurface(1,curve,16f/9f,scale,depth)
+            for(u in listOf(.01f,.5f,.99f))for(v in listOf(.01f,.5f,.99f)){
+                val p=s.position(Mark(u,v))
+                val hit=checkNotNull(s.hit(0f,0f,0f,p.x,p.y,p.z))
+                check(abs(hit.u-u)+abs(hit.v-v)<.0001f)
+            }
+        }
+    }
     @Test fun projection(){
         for(size in 0..2)for(curve in 0..3)for(aspect in listOf(1.33f,1.78f,2.39f)){
             val s=CinemaSurface(size,curve,aspect)

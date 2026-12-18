@@ -44,10 +44,10 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
         send("$command:$n")
     }
     fun release(){held=false;send("screenRelease")}
-    Row(Modifier.fillMaxWidth().height(67.dp),verticalAlignment=Alignment.CenterVertically){
+    Row(Modifier.fillMaxWidth().height(53.dp),verticalAlignment=Alignment.CenterVertically){
         Label(name,pale,20,Modifier.width(62.dp))
         Pill(less){act(down)}
-        Canvas(Modifier.weight(1f).padding(horizontal=22.dp).height(60.dp)
+        Canvas(Modifier.weight(1f).padding(horizontal=22.dp).height(50.dp)
             .pointerInput(command){detectTapGestures{change(it.x,size.width)}}
             .pointerInput(command){
                 detectDragGestures(
@@ -66,7 +66,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
 }
 
 @Composable fun Deck(title:String, hasDm:Boolean, dmOn:Boolean, dmLabel:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
-    zoom:Int, distance:Int, curve:Int, speed:Float, settings:Boolean, playlist:Boolean, autoplay:Boolean, environment:Int,current:Int,trim:Int,
+    zoom:Int, distance:Int, tilt:Int, curve:Int, speed:Float, settings:Boolean, playlist:Boolean, autoplay:Boolean, environment:Int,current:Int,trim:Int,
     titles:List<String>, select:(Int)->Unit,act:(String)->Unit, seek:(Float)->Unit){
     var browse by remember(current,playlist){ mutableIntStateOf(current) }
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -79,26 +79,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
             .border(1.dp,Color(0x35ffffff),RoundedCornerShape(40.dp)).padding(24.dp,14.dp),
             horizontalAlignment=Alignment.CenterHorizontally){
             if(settings){
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                    Label("银幕",mint,24)
-                    Label("左摇杆调距离 · 右摇杆调大小",pale,17,Modifier.weight(1f).padding(start=18.dp))
-                    Pill("恢复默认"){act("screenReset")}
-                    Pill("完成",true){act("settings")}
-                }
-                ScreenSlider("大小","$zoom%",zoom,60,150,"缩小","放大","smaller","larger","zoom",act)
-                ScreenSlider("距离","%.2f 米".format(distance/100f),distance,200,500,"拉近","拉远","near","far","depth",act)
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    Label("曲率  ")
-                    listOf("平面","轻弧","中弧","环绕").forEachIndexed{i,s->Pill(s,curve==i){act("curve$i")}}
-                    Pill(listOf("随片变光","固定灯光","纯黑")[environment]){act("light")}
-                }
-                Spacer(Modifier.height(5.dp))
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    Pill("3 秒居中"){act("timer")}
-                    Pill("左转 1°"){act("left")}
-                    Pill("${trim}° 归零"){act("level")}
-                    Pill("右转 1°"){act("right")}
-                }
+                ScreenSettings(zoom,distance,tilt,curve,environment,trim,null,act)
                 return@Column
             }
             Row(verticalAlignment=Alignment.CenterVertically){
@@ -204,5 +185,30 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 Pill("下一页"){page=(page+1).coerceAtMost((count-1)/3)}
             }
         }
+    }
+}
+
+@Composable internal fun ScreenSettings(zoom:Int,distance:Int,tilt:Int,curve:Int,environment:Int,trim:Int,friend:Boolean?,act:(String)->Unit){
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+        Label("银幕",mint,24)
+        Label("左↕ 距离　右↕ 大小　右← 降 / → 升　按摇杆完成",pale,16,Modifier.weight(1f).padding(start=18.dp))
+        Pill("恢复默认"){act("screenReset")}
+        Pill("完成",true){act("settings")}
+    }
+    ScreenSlider("大小","$zoom%",zoom,45,200,"缩小","放大","smaller","larger","zoom",act)
+    ScreenSlider("距离","%.2f 米".format(distance/100f),distance,160,800,"拉近","拉远","near","far","depth",act)
+    ScreenSlider("俯仰","$tilt°",tilt,-45,60,"向下","向上","tiltDown","tiltUp","tilt",act)
+    Row(verticalAlignment=Alignment.CenterVertically){
+        Label("曲率  ")
+        listOf("平面","轻弧","中弧","环绕").forEachIndexed{i,s->Pill(s,curve==i){act("curve$i")}}
+        Pill(listOf("随片变光","固定灯光","纯黑")[environment]){act("light")}
+    }
+    Spacer(Modifier.height(2.dp))
+    Row(verticalAlignment=Alignment.CenterVertically){
+        Pill("3 秒居中"){act("timer")}
+        Pill("左转 1°"){act("left")}
+        Pill("${trim}° 归零"){act("level")}
+        Pill("右转 1°"){act("right")}
+        if(friend!=null)Pill(if(friend)"好友指示 · 开" else "好友指示 · 关",friend){act("friend")}
     }
 }

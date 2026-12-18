@@ -1,6 +1,7 @@
 package dev.cxr.byp.banying
 
 import android.app.Activity
+import android.speech.*
 import android.content.*
 import android.net.Uri
 import android.os.Bundle
@@ -11,25 +12,100 @@ import java.io.ByteArrayInputStream
 import dev.cxr.duo.Lobby
 
 class Home:Activity(){
+    companion object {
+        private var current=java.lang.ref.WeakReference<Home>(null)
+        fun dismissLibrary(){current.get()?.finish()}
+    }
+    private var prompt:android.app.AlertDialog?=null
+    private fun offerRoom(){
+        val room=dev.cxr.duo.Room.active?.takeIf{it.connected&&!it.closed}?:return
+        if(prompt?.isShowing==true||isFinishing)return
+        prompt=android.app.AlertDialog.Builder(this)
+            .setTitle("双人放映室仍在连接")
+            .setMessage("影片已暂停，麦克风已关闭。可以直接回到放映室。")
+            .setCancelable(false)
+            .setPositiveButton("返回放映室"){_,_->
+                if(room.connected&&!room.closed){
+                    startActivity(Intent(this,dev.cxr.duo.platform.LaunchActivity::class.java))
+                    finish()
+                }else Toast.makeText(this,"房间已断开",Toast.LENGTH_SHORT).show()
+            }.setNegativeButton("离开放映室"){_,_->room.close()}.show()
+    }
     private lateinit var library:LibraryWindow
+    private var recognizer:android.speech.SpeechRecognizer?=null
+    private val timer=android.os.Handler(android.os.Looper.getMainLooper())
+    private var request=""
+    fun stopSpeech(){
+        request=""
+        timer.removeCallbacksAndMessages(null)
+        val r=recognizer
+        recognizer=null
+        runCatching{r?.cancel()}
+        runCatching{r?.destroy()}
+    }
+    private fun result(id:String,value:String){
+        if(id!=request)return
+        stopSpeech()
+        library.web.evaluateJavascript("window.roomSpeech?.("+JSONObject.quote(id)+","+JSONObject.quote(value)+")",null)
+    }
+    override fun onRequestPermissionsResult(code:Int,names:Array<out String>,results:IntArray){
+        super.onRequestPermissionsResult(code,names,results)
+        if(code==83 && request.isNotEmpty()){
+            if(results.firstOrNull()==android.content.pm.PackageManager.PERMISSION_GRANTED)speak(request)
+            else result(request,"")
+        }
+    }
+    override fun onStop(){if(recognizer!=null)result(request,"");super.onStop()}
+    fun speak(id:String){
+        stopSpeech()
+        request=id
+        if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO),83)
+            return
+        }
+        runCatching{
+            check(SpeechRecognizer.isRecognitionAvailable(this))
+            val r=SpeechRecognizer.createSpeechRecognizer(this)
+            recognizer=r
+            r.setRecognitionListener(object:RecognitionListener{
+                override fun onReadyForSpeech(params:Bundle?){}
+                override fun onBeginningOfSpeech(){}
+                override fun onRmsChanged(rmsdB:Float){}
+                override fun onBufferReceived(buffer:ByteArray?){}
+                override fun onEndOfSpeech(){}
+                override fun onEvent(eventType:Int,params:Bundle?){}
+                override fun onPartialResults(partialResults:Bundle?){}
+                override fun onError(error:Int){android.util.Log.w("BanSpeech","error="+error);result(id,"")}
+                override fun onResults(results:Bundle?){
+                    result(id,results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().take(64))
+                }
+            })
+            timer.postDelayed({result(id,"")},13000)
+            r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply{
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE,"zh-CN")
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
+            })
+        }.onFailure{result(id,"")}
+    }
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
+        current=java.lang.ref.WeakReference(this)
         library=LibraryWindow(this)
         setContentView(library.web)
     }
     override fun onActivityResult(code:Int,result:Int,data:Intent?){
         super.onActivityResult(code,result,data)
-        if(code==32||code==33)window.decorView.visibility=android.view.View.VISIBLE
         if(code==74 && result==RESULT_OK)data?.data?.let{uri->
             val ok=runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)}.isSuccess
             Toast.makeText(this,if(ok)"已授权，请重新打开同目录视频" else "未取得文件夹权限",Toast.LENGTH_SHORT).show()
         }
         if(code==31 && result==RESULT_OK)library.file(data?.data)
     }
-    override fun onResume(){super.onResume();library.resume()}
+    override fun onResume(){super.onResume();library.resume();offerRoom()}
     override fun onPause(){library.pause();super.onPause()}
     override fun onBackPressed(){library.web.evaluateJavascript("window.back?.()"){if(it!="true")finish()}}
-    override fun onDestroy(){library.dispose();super.onDestroy()}
+    override fun onDestroy(){prompt?.dismiss();stopSpeech();library.dispose();super.onDestroy()}
 }
 
 class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?=null,
@@ -194,6 +270,8 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                                     docs.remove(num)
                                     web.evaluateJavascript("wake()",null)
                                 }
+                                "speak"->if(host is Home && code.matches(Regex("[0-9]{1,16}")))host.speak(code)
+                                "stopSpeech"->if(host is Home)host.stopSpeech()
                                 "pair"->if(!spatial)pairing.begin()
                                 "approve"->if(!spatial)pairing.confirm(code)
                                 "endPair"->pairing.cancel()
@@ -204,7 +282,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                                 "permission"->host.requestPermissions(arrayOf(android.Manifest.permission.READ_MEDIA_VIDEO),72)
                                 "file"->if(spatial)web.evaluateJavascript("browseMedia()",null) else {fileBase=base;host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"),31)}
                                 "back"->fold?.invoke()
-                                "leave"->if(picking)host.finish()
+                                "leave"->if(picking)(host as? dev.cxr.duo.platform.LaunchActivity)?.leaveRoom()
                                 "play"->if(uri!=null && (!picking || expected==base))show(uri,id,sec,arg("title"),arg("queue"))
                                 "create","join","advanced"->if(!spatial)lobby(cmd,code)
                             }
@@ -219,7 +297,6 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
     private fun documents()=contentResolver.persistedUriPermissions.filter{it.isReadPermission && !android.provider.DocumentsContract.isTreeUri(it.uri)}.sortedByDescending{it.persistedTime}.take(40)
     private val docs=java.util.concurrent.ConcurrentHashMap<Long,Uri>()
     private fun lobby(mode:String,code:String){
-        host.window.decorView.visibility=android.view.View.GONE
         host.startActivityForResult(Intent(this,Lobby::class.java).putExtra("mode",mode).putExtra("digits",code),33)
     }
     private fun show(uri:Uri,id:String="",sec:Int=0,title:String="",queue:String=""){
@@ -244,8 +321,8 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
             v.putExtra("episodes",meta.toString())
         }
         if(spatial){cast?.invoke(v);return}
-        host.startActivityForResult(v,32)
-        host.window.decorView.visibility=android.view.View.GONE
+        host.startActivity(v)
+        host.finish()
     }
     fun file(uri:Uri?){
         if(uri?.scheme!="content" || fileBase!=base)return

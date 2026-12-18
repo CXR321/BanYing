@@ -39,22 +39,22 @@ class LaserGrip {
 
 // Inverse of Arc/screens.cjs. The viewer is inside the curved screen's cylinder.
 // UV coordinates stay in movie space, independent of the other user's pose.
-class CinemaSurface(size:Int,curve:Int,aspect:Float){
+class CinemaSurface(size:Int,curve:Int,aspect:Float,scale:Float=1f,private val depth:Float=3f){
     private val half=listOf(54f,64f,76f)[size]*(PI.toFloat()/360f)
     val arc=half*listOf(0f,.4f,.72f,1f)[curve]
-    private val radius=if(arc==0f)0f else 3f*tan(half)/(sin(arc)+tan(half)*(1f-cos(arc)))
-    val width=if(arc==0f)6f*tan(half) else 2f*radius*arc
+    private val radius=if(arc==0f)0f else scale*3f*tan(half)/(sin(arc)+tan(half)*(1f-cos(arc)))
+    val width=if(arc==0f)scale*6f*tan(half) else 2f*radius*arc
     val height=width/aspect
     fun angle(m:Mark)=(2*m.u-1)*arc
     fun position(m:Mark):LocalPoint{
         val t=angle(m)
-        return LocalPoint(if(arc==0f)(m.u-.5f)*width else radius*sin(t),(.5f-m.v)*height,-3f+radius*(1-cos(t)))
+        return LocalPoint(if(arc==0f)(m.u-.5f)*width else radius*sin(t),(.5f-m.v)*height,-depth+radius*(1-cos(t)))
     }
     val rightEdge=position(Mark(1f,.5f))
     fun hit(x:Float,y:Float,z:Float,dx:Float,dy:Float,dz:Float):Mark?{
         if(dz>=-.04f)return null
-        val t=if(arc==0f)(-3f-z)/dz else {
-            val cz=z+3f-radius
+        val t=if(arc==0f)(-depth-z)/dz else {
+            val cz=z+depth-radius
             val a=dx*dx+dz*dz
             val b=x*dx+cz*dz
             val disc=b*b-a*(x*x+cz*cz-radius*radius)
@@ -62,7 +62,7 @@ class CinemaSurface(size:Int,curve:Int,aspect:Float){
             (sqrt(disc)-b)/a
         }
         if(t<=0)return null
-        val u=.5f+if(arc==0f)(x+dx*t)/width else atan2(x+dx*t,radius-3f-z-dz*t)/(2f*arc)
+        val u=.5f+if(arc==0f)(x+dx*t)/width else atan2(x+dx*t,radius-depth-z-dz*t)/(2f*arc)
         val v=.5f-(y+dy*t)/height
         return if(u in 0f..1f && v in 0f..1f)Mark(u,v) else null
     }

@@ -9,10 +9,14 @@ class LaunchActivity : SpatialLaunchActivity() {
         if(code==31 && result==RESULT_OK)sideLibrary?.file(data?.data)
     }
     var command:((String)->Unit)?=null
-    private var selecting=false
+    private var session:dev.cxr.duo.Room?=null
+    fun leaveRoom(){
+        session?.close()
+        startActivity(android.content.Intent(this,dev.cxr.byp.banying.Home::class.java))
+        finish()
+    }
     fun leaveForPicker(cmd:String){
-        selecting=true
-        setResult(RESULT_OK,android.content.Intent().putExtra("picker",cmd))
+        startActivity(android.content.Intent(this,dev.cxr.byp.banying.Home::class.java))
         finish()
     }
     fun hasShelf()=runCatching {
@@ -42,11 +46,13 @@ class LaunchActivity : SpatialLaunchActivity() {
     }
     companion object { var current: LaunchActivity? = null }
     override fun onCreate(savedInstanceState: Bundle?) {
+        session=dev.cxr.duo.Room.active
+        session?.resumeStage()
         current = this
         super.onCreate(savedInstanceState)
     }
     override fun onDestroy() {
-        if (current === this) {current = null;if(!selecting && !isChangingConfigurations) dev.cxr.duo.Room.active?.close()}
+        if (current === this) {current = null;if(!isChangingConfigurations)session?.suspendStage()}
         super.onDestroy()
     }
 }

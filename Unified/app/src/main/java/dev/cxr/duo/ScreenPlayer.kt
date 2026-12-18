@@ -1,17 +1,12 @@
 package dev.cxr.duo
 
 import android.content.Context
-import android.media.AudioTrack
 import android.net.Uri
-import android.util.Log
 import android.view.Surface
 import androidx.media3.common.*
 import androidx.media3.datasource.*
 import androidx.media3.exoplayer.*
-import androidx.media3.exoplayer.audio.*
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import com.pico.spatial.audio.SpatialAudioTrackExtension
-import com.pico.spatial.core.ecs.Entity
 import java.io.IOException
 
 interface Playback {
@@ -54,34 +49,8 @@ private class PeerData(private val movie:RemoteMovie):BaseDataSource(true){
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class ScreenPlayer(context:Context,screen:Entity):Playback {
-    private val extension=SpatialAudioTrackExtension()
-    private var disposed=false
-    private val main=android.os.Handler(android.os.Looper.getMainLooper())
-    private val factory=object:DefaultRenderersFactory(context){
-        override fun buildAudioSink(context:Context,enableFloatOutput:Boolean,enableAudioTrackPlaybackParams:Boolean):AudioSink {
-            val provider=object:DefaultAudioTrackProvider(){
-                override fun customizeAudioTrackBuilder(builder:AudioTrack.Builder):AudioTrack.Builder{
-                    extension.spatialAudioTrackExtensionConfig(SpatialAudioTrackExtension.SpatialAudioMode.OBJECT,false,builder)
-                    return builder
-                }
-            }
-            val spatial=DefaultAudioSink.AudioTrackProvider{config,attributes,id,ctx->
-                val track=provider.getAudioTrack(config,attributes,id,ctx)
-                main.post{
-                    if(!disposed && track.state==AudioTrack.STATE_INITIALIZED){
-                        try{
-                            extension.attachToEntityWithAudioTrack(screen,track)
-                            Log.i("DuoCinema","film audio attached to screen session="+track.audioSessionId)
-                        }catch(e:Exception){Log.w("DuoCinema","spatial audio unavailable",e)}
-                    }
-                }
-                track
-            }
-            return DefaultAudioSink.Builder(context).setAudioTrackProvider(spatial).build()
-        }
-    }
-    private val exo=ExoPlayer.Builder(context,factory).build()
+class ScreenPlayer(context:Context):Playback {
+    private val exo=ExoPlayer.Builder(context).build()
     private var listener:Player.Listener?=null
     override val currentPosition get()=exo.currentPosition.toInt()
     override val duration get()=exo.duration.coerceIn(0,Int.MAX_VALUE.toLong()).toInt()
@@ -122,8 +91,6 @@ class ScreenPlayer(context:Context,screen:Entity):Playback {
     }
     fun release(){
         listener?.let{exo.removeListener(it)}
-        disposed=true
         exo.release()
-        extension.release()
     }
 }

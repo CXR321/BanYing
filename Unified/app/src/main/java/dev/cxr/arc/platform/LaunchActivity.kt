@@ -101,6 +101,10 @@ class LaunchActivity : SpatialLaunchActivity() {
                 playback, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT)
         }.getOrDefault(false)
     }
+    fun returnHome(){
+        startActivity(Intent(this,dev.cxr.byp.banying.Home::class.java))
+        finish()
+    }
     override fun onDestroy() {
         if (current === this) current = null
         if (bound) unbindService(playback)

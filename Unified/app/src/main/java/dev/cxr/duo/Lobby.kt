@@ -317,26 +317,15 @@ class Lobby:Activity(){
             }
         })
     }
-    private var owned:Room?=null
     internal fun enter(r:Room){
+        if(watching)return
         if(isFinishing || isDestroyed || r.closed){r.close();pending=null;finish();return}
-        watching=true;Room.active=r;pending=null;owned=r
-        window.decorView.visibility=View.GONE
-        startActivityForResult(Intent(this,LaunchActivity::class.java),20)
+        watching=true
+        Room.active=r
+        pending=null
+        startActivity(Intent(this,LaunchActivity::class.java))
+        dev.cxr.byp.banying.Home.dismissLibrary()
+        finish()
     }
-    override fun onActivityResult(code:Int,result:Int,data:Intent?){
-        super.onActivityResult(code,result,data)
-        val room=owned ?: run{finish();return}
-        if(code==20 && data?.getStringExtra("picker")=="restore" && !room.closed)
-            whenVisible(room){enter(room)}
-        else finish()
-    }
-    private fun whenVisible(room:Room,action:()->Unit){
-        panel.postDelayed({
-            if(!isDestroyed && !isFinishing && Room.active===room){
-                if(resumed)action() else whenVisible(room,action)
-            }
-        },250)
-    }
-    override fun onDestroy(){pending?.close();owned?.let{it.close();if(Room.active===it)Room.active=null};super.onDestroy()}
+    override fun onDestroy(){pending?.close();super.onDestroy()}
 }

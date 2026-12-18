@@ -32,7 +32,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 @Composable fun Deck(title:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
-    fov:Int, curve:Int, headSeconds:Int, showFriend:Boolean, mic:Boolean, settings:Boolean, canPick:Boolean,environment:Int,dmOn:Boolean,hasDm:Boolean,retry:Boolean,
+    zoom:Int,distance:Int,tilt:Int,trim:Int, curve:Int, headSeconds:Int, showFriend:Boolean, mic:Boolean, settings:Boolean, canPick:Boolean,environment:Int,dmOn:Boolean,hasDm:Boolean,retry:Boolean,
     act:(String)->Unit, seek:(Float)->Unit){
     var drag by remember { mutableStateOf<Float?>(null) }
     val frac=(drag ?: (position.toFloat()/duration.coerceAtLeast(1))).coerceIn(0f,1f)
@@ -42,8 +42,12 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
             .background(Brush.verticalGradient(listOf(Color(0xe3242430),Color(0xe011131d))))
             .border(1.dp,Color(0x35ffffff),RoundedCornerShape(40.dp)).padding(24.dp,14.dp),
             horizontalAlignment=Alignment.CenterHorizontally){
+            if(settings){
+                dev.cxr.arc.ScreenSettings(zoom,distance,tilt,curve,environment,trim,showFriend,act)
+                return@Column
+            }
             Row(verticalAlignment=Alignment.CenterVertically){
-                Label("同映",mint,20)
+                Label("一起看",mint,20)
                 Label(message.ifBlank { title },pale,20,Modifier.weight(1f).padding(horizontal=18.dp))
                 Label(if(headSeconds>0)"头向指示 · ${headSeconds}s" else "指示银幕 · 手柄按住侧握键 / 眼手长捏",Color(0xffaebecf),16)
                 Pill("字幕"){act("subtitles")}
@@ -86,21 +90,6 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 if(retry)Pill("重试"){act("retry")}
                 Pill("银幕",settings){act("settings")}
                 Pill("收起"){act("hide")}
-            }
-            if(settings){
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    Label("大小  ")
-                    listOf("舒适","影院","巨幕").forEachIndexed{i,s->Pill(s,fov==i){act("size$i")}}
-                    Pill("躺好后居中 · 3 秒"){act("timer")}
-                    Pill(if(showFriend)"好友指示 · 开" else "好友指示 · 关",showFriend){act("friend")}
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    Label("曲率  ")
-                    listOf("平面","轻弧","中弧","环绕").forEachIndexed{i,s->Pill(s,curve==i){act("curve$i")}}
-                    Pill(listOf("随片变光","固定灯光","纯黑")[environment]){act("light")}
-                }
             }
         }
     }

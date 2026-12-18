@@ -16,6 +16,15 @@ import kotlin.concurrent.thread
 fun Uri.isShelfStream()=authority=="dev.cxr.byp.banying.progress" && pathSegments.firstOrNull()=="stream"
 class Room(val context:Context,val host:Boolean=false):Closeable {
     companion object { @Volatile var active:Room?=null }
+    private val expiry=android.os.Handler(android.os.Looper.getMainLooper())
+    private val expire=Runnable{if(active===this)close()}
+    fun resumeStage(){expiry.removeCallbacks(expire)}
+    fun suspendStage(){
+        mic=false
+        if(closed)return
+        expiry.removeCallbacks(expire)
+        expiry.postDelayed(expire,180000)
+    }
     @Volatile var film:Film?=null
         private set
     // Only the local stage is torn down while the room stays connected.
@@ -336,6 +345,8 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
     override fun close(){
         if(closed)return
         closed=true;connected=false;mic=false
+        expiry.removeCallbacks(expire)
+        if(active===this)active=null
         requests.shutdown()
         rtc?.close()
         thread(name="DuoClose"){

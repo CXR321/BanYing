@@ -124,7 +124,7 @@ function wake(){if(!active){firstCheck=Date.now();checking=paired&&!online;if(ch
 function sleepPage(){active=false}
 setInterval(()=>{if(active&&paired&&!online&&(checking||Date.now()-firstCheck<12000))refresh()},400)
 setInterval(()=>refresh(),5500)
-d.onclose=()=>{if(changed)refresh()}
+d.onclose=()=>{stopVoice();if(changed)refresh()}
 function navigateTab(n){if(n===4){pcPath='';pcLimit=70}tab=n;d.close();draw();scrollTo(0,0)}
 function back(){if(d.open&&$('mediaRows')&&(mediaPath||$('mediaQuery').value))upMedia();else if(d.open)d.close();else if(tab===4&&pcPath)upPC();else if(tab===5)navigateTab(1);else if(tab)navigateTab(0);else if(side)act('back');else return false;return true}
 function playLabel(x){return picking?(hasFilm?'更换投屏':'投到放映室'):side?'投到银幕':x.sec?'进影院继续看':'进影院播放'}
@@ -414,7 +414,39 @@ function leaveRoom(){modal('离开放映室？','<p>双方的连接将结束。<
 function rooms(){modal('双人放映室','<p>先连接，再一起选片。放映中随时可以换片，无需重新邀请。</p>'+item('创建房间','生成 8 位房间码','createRoom()','plus')+item('加入朋友的房间','无需电脑或本地影片','join()','friends')+btn('其他连接方式','advanced()','','ghost'))}
 function createRoom(){act('create')}
 function advanced(){act('advanced')}
-function join(){modal('加入房间','<p>输入朋友发来的 8 位数字</p><input id="digits" inputmode="numeric" maxlength="9" placeholder="输入房间码">'+btn('加入房间','submitCode()','friends','btn primary')+btn('使用完整邀请','advanced()'));$('digits').focus();$('digits').onkeydown=e=>{if(e.key==='Enter')submitCode()}}
-function submitCode(){let code=$('digits').value.replace(/\s/g,'');if(!/^\d{8}$/.test(code))return note('请输入 8 位数字');act('join',{code})}
+let voiceId=''
+function stopVoice(){
+ if(!voiceId)return
+ voiceId=''
+ api('action',{cmd:'stopSpeech'}).catch(()=>{})
+}
+function voiceDigits(value){
+ const alias={'零':0,'〇':0,'洞':0,'一':1,'幺':1,'么':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'拐':7,'八':8,'九':9,'勾':9}
+ return Array.from(value.normalize('NFKC'),c=>alias[c]??c).join('').replace(/[\s,，、。.-]/g,'')
+}
+function roomSpeech(id,text){
+ if(!id||voiceId!==id||!d.open||!$('speechTip'))return
+ voiceId='';$('voiceBtn').textContent='重新说'
+ const v=voiceDigits(text)
+ if(/^[0-9]{8}$/.test(v)){
+   $('digits').value=v.slice(0,4)+' '+v.slice(4)
+   $('speechTip').textContent='请核对号码，确认后点「加入房间」'
+ }else $('speechTip').textContent='没有识别到完整的 8 位数字，请重试或手动输入'
+}
+function speakCode(){
+ if(voiceId){stopVoice();$('voiceBtn').textContent='语音输入';$('speechTip').textContent='已取消';return}
+ $('digits').blur()
+ const code=voiceId=String(Date.now())
+ $('voiceBtn').textContent='取消语音'
+ $('speechTip').textContent='请逐位读出房间码…'
+ api('action',{cmd:'speak',code}).catch(()=>roomSpeech(code,''))
+ setTimeout(()=>roomSpeech(code,''),16000)
+}
+function join(){
+ modal('加入房间','<p id="speechTip">逐位读出朋友发来的 8 位数字，或手动输入</p><div class="row"><input style="flex:1;min-width:0" id="digits" inputmode="numeric" maxlength="9" placeholder="输入房间码"><button id="voiceBtn" class="pill" onclick="speakCode()">语音输入</button></div>'+btn('加入房间','submitCode()','friends','btn primary')+btn('使用完整邀请','advanced()'))
+ $('digits').onfocus=()=>{if(voiceId)speakCode()}
+ $('digits').onkeydown=e=>{if(e.key==='Enter')submitCode()}
+}
+function submitCode(){if(voiceId)return note('请先完成语音输入');let code=$('digits').value.replace(/\s/g,'');if(!/^\d{8}$/.test(code))return note('请输入 8 位数字');act('join',{code})}
 if(cache.length){paired=true;group([])}else draw();refresh()
 </script></body></html>

@@ -28,8 +28,8 @@ private fun RemoteMovie.descriptor(ctx:Context):ParcelFileDescriptor{
     }catch(e:Exception){worker.quitSafely();throw e}
 }
 
-internal class RoomPlayer(private val context:Context,screen:Entity):Playback{
-    private val normal=ScreenPlayer(context,screen)
+internal class RoomPlayer(private val context:Context):Playback{
+    private val normal=ScreenPlayer(context)
     private var soft:SoftwareVideo?=null
     override val currentPosition get()=soft?.position?:normal.currentPosition
     override val duration get()=soft?.duration?:normal.duration
