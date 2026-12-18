@@ -54,3 +54,48 @@ async function collectOne(root,library){
  return all
 }
 module.exports={allowed,collect}
+
+// Only enumerate regular text subtitle files adjacent to an indexed movie.
+const subExt=/\.(ass|ssa|srt|vtt)$/i
+function episode(stem){
+ const s=stem.normalize('NFKC').toLowerCase().replace(/[【\[][^】\]]*[】\]]/g,t=>/^[【\[]\d{1,3}[】\]]$/.test(t)?' '+t.slice(1,-1)+' ': ' ')
+ const m=s.match(/^(.*?)(?:(?:s(\d{1,2})[ ._-]*)?(ep?|sp|ova|oad|op|ed|第)[ ._-]*|[\s._-]+)(\d{1,3})(?!\d)(?:[话集話]|(?=$|[\s._\-「(]))/i)
+ if(!m)return ''
+ let title=m[1].replace(/(?:^|[ ._-])(?:19|20)\d\d\s*$/,'').replace(/[^\p{L}\p{N}]/gu,'')
+ if(!title||/creditless|promotionclip|trailer|bonus|特典/.test(title))return ''
+ return [title,Number(m[2]||0),/^(e|ep|第)?$/.test(m[3]||'')?'ep':m[3],+m[4]].join('|')
+}
+function subScore(movie,name){
+ const a=movie.normalize('NFKC').toLowerCase(),b=name.replace(subExt,'').normalize('NFKC').toLowerCase()
+ const rank=a===b?100:b.startsWith(a+'.')?80:episode(a)&&episode(a)===episode(b)?50:0
+ return rank?rank+(/chs|zh[-_.]?hans|简体|简中/.test(b)?5:/cht|繁体|繁中/.test(b)?3:0):0
+}
+function tracks(roots,x){
+ if(!x||!allowed(roots,x.path))return []
+ const dir=path.dirname(x.path),movie=path.parse(x.path).name
+ const out=[]
+ for(const ent of fs.readdirSync(dir,{withFileTypes:true})){
+  if(!ent.isFile()||!subExt.test(ent.name)||ent.name.startsWith('.'))continue
+  const file=path.join(dir,ent.name)
+  if(!allowed(roots,file))continue
+  const size=fs.statSync(file).size
+  if(!size||size>2097152)continue
+  out.push({name:ent.name,file,id:fileId(file),score:subScore(movie,ent.name)})
+ }
+ return out.sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'zh',{numeric:true}))
+}
+function subtitles(roots,x,pick){
+ const all=tracks(roots,x)
+ const auto=all[0]?.score?all[0]:null
+ const chosen=pick==='auto'?auto:all.find(t=>t.id===pick)
+ const result={files:all.map(({name,id})=>({name,id})),auto:auto?.id||''}
+ if(chosen){
+  const bytes=fs.readFileSync(chosen.file)
+  if(bytes.length>2097152)throw Error('Subtitle too large')
+  result.content=bytes.toString('base64');result.name=chosen.name
+ }
+ return result
+}
+module.exports.tracks=tracks
+module.exports.subtitles=subtitles
+module.exports.subScore=subScore

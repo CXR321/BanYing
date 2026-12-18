@@ -180,19 +180,21 @@ fun Cinema() {
             }
         }
     }
-    LaunchedEffect(dmBuffer,dmOn,timeline,ready,generation,current){
+    LaunchedEffect(generation,current){side.captions.bind(episodes[current].uri)}
+    val subtitle=side.captions.track
+    LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,ready,generation,current){
         val layer=dmEntity?:return@LaunchedEffect
         layer.enabled=false
         val surface=dmBuffer?.acquireSurface()?:return@LaunchedEffect
-        val track=timeline?:return@LaunchedEffect
-        if(!dmOn||!ready)return@LaunchedEffect
+        val track=if(dmOn)timeline else null
+        if(!ready || (track==null && subtitle==null))return@LaunchedEffect
         var last=-1
         try{
             while(isActive && surface.isValid){
                 val ms=mp.currentPosition
-                if(last!=ms){
+                if(last!=ms && (last<0 || track!=null || subtitle?.event(ms)!=subtitle?.event(last))){
                     withContext(Dispatchers.Default){
-                        track.renderFrame(surface,ms)
+                        track.renderFrame(surface,ms,subtitle)
                     }
                     if(last<0)layer.enabled=true
                     last=ms
@@ -360,6 +362,7 @@ fun Cinema() {
         stamp++
         visible=true
         when(cmd){
+            "subtitles" -> {sideOpen=true;settings=false;side.openCaptions()}
             "dm" -> {dmOn=!dmOn;Log.i("ArcCinema","comments enabled=$dmOn");prefs.edit().putBoolean("dm",dmOn).apply()}
             "dmSync" -> dmRefresh++
             "dmAuto" -> {dmAuto=!dmAuto;prefs.edit().putBoolean("dmAuto",dmAuto).apply()}

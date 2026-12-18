@@ -23,6 +23,7 @@ fun readComments(cr:ContentResolver,key:String)=runCatching {
 }.onFailure { Log.w("ArcCinema","comments unavailable $it") }.getOrNull()
 
 class Timeline(data:JSONObject){
+    val sharedSubtitle=data.optJSONObject("externalSub")
     private data class Cue(val start:Int,val end:Int,val text:String,val color:Int,val y:Float,val width:Float,val fixed:Boolean)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply{
         textSize=data.getDouble("font").toFloat().coerceIn(18f,86f)
@@ -78,11 +79,13 @@ class Timeline(data:JSONObject){
 // Both cinemas clear and submit a complete software canvas in one transaction.
 // A hardware canvas can flicker on the PICO transparent video texture.
 const val COMMENT_FRAME_MS=33L
-fun Timeline.renderFrame(surface:android.view.Surface,ms:Int){
+fun Timeline?.renderFrame(surface:android.view.Surface,ms:Int,sub:dev.cxr.byp.banying.CaptionTrack?=null){
     val canvas=surface.lockCanvas(null)
     try{
         canvas.drawColor(0,PorterDuff.Mode.CLEAR)
         canvas.scale(canvas.width/1920f,canvas.height/1080f)
-        draw(canvas,ms)
+        if(sub!=null){canvas.save();canvas.clipRect(0,0,1920,860)}
+        this?.draw(canvas,ms)
+        if(sub!=null){canvas.restore();sub.draw(canvas,ms)}
     }finally{surface.unlockCanvasAndPost(canvas)}
 }

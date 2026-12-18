@@ -104,13 +104,13 @@ async function pump(){
  const stem=Array.from(x.plain?'视频 '+x.name:x.title+' '+x.ep).slice(0,48).join('').replace(/[^\p{L}\p{N} ._-]/gu,'_').trim()+'-'+x.id.slice(0,8)+' 原片'
  const name=stem+path.extname(x.path)
  if(!local.includes(name))await transfer(j,x.path,name)
- const folder=path.dirname(x.path)
- for(let f of fs.readdirSync(folder)){
- if(f.toLowerCase().startsWith(x.name.toLowerCase()+'.')&&/\.(ass|ssa|srt|vtt|idx|sub)$/i.test(f)){
- const suffix=f.slice(x.name.length)
- if(!local.includes(stem+suffix))await transfer(j,path.join(folder,f),stem+suffix)
- }}
- 
+ try{
+ const subs=folders.tracks(cfg.libraries||cfg.library,x)
+ for(const t of subs.filter(t=>t.score>0).slice(0,8)){
+  const suffix='.'+t.name.replace(/[^a-zA-Z0-9.一-鿿_-]/g,'_').slice(-65)
+  if(!local.includes(stem+suffix))await transfer(j,t.file,stem+suffix)
+ }
+ }catch(e){if(j.cancel)throw e;console.warn('Subtitle download skipped')}
  if(!local.includes(name))throw Error('未找到目标文件')
  }
  if(x.plain){j.note='原片已就绪';return}
@@ -147,6 +147,13 @@ const server=http.createServer(async(req,res)=>{
  res.setHeader('Content-Type','image/jpeg');return res.end(fs.readFileSync(f))
  }
  res.setHeader('Content-Type','application/json')
+ if(p==='/subtitle'){
+ const id=u.searchParams.get('id')||''
+ if(!/^(?:[a-f0-9]{8}|[a-f0-9-]{36})$/.test(id))throw Error('Bad id')
+ const matches=lib.filter(x=>x.id.startsWith(id))
+ if(matches.length!==1)return res.end('{}')
+ return res.end(JSON.stringify(folders.subtitles(cfg.libraries||cfg.library,matches[0],u.searchParams.get('pick')||'auto')))
+ }
  if(p==='/danmaku'){
  const id=u.searchParams.get('id')
  if(!/^[a-f0-9]{8}$/.test(id))throw Error()
@@ -170,7 +177,7 @@ const server=http.createServer(async(req,res)=>{
  }
  if(p==='/cancel'){const j=jobs.find(j=>!j.done&&j.id===u.searchParams.get('id')&&j.mode===u.searchParams.get('mode'));if(j){j.cancel=true;j.proc?.kill();if(j!==active){j.done=true;j.note='已取消'}}}
  }
- res.end(JSON.stringify({online,info:dbStatus?info+" · "+dbStatus:info,version:history.version,loading,free,local,jobs:jobs.map(({id,mode,note,done})=>({id,mode,note,done}))}))
+ res.end(JSON.stringify({subtitles:true,online,info:dbStatus?info+" · "+dbStatus:info,version:history.version,loading,free,local,jobs:jobs.map(({id,mode,note,done})=>({id,mode,note,done}))}))
  }catch(e){console.error(e.message);res.writeHead(500).end()}
 })
 server.listen(port,'127.0.0.1',async()=>{

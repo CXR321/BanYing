@@ -46,6 +46,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 Label("同映",mint,20)
                 Label(message.ifBlank { title },pale,20,Modifier.weight(1f).padding(horizontal=18.dp))
                 Label(if(headSeconds>0)"头向指示 · ${headSeconds}s" else "指示银幕 · 手柄按住侧握键 / 眼手长捏",Color(0xffaebecf),16)
+                Pill("字幕"){act("subtitles")}
                 Pill(if(headSeconds>0)"结束" else "头向指示 8s",headSeconds>0){act("point")}
             }
             Row(verticalAlignment=Alignment.CenterVertically){

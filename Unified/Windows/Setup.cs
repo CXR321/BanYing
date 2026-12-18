@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 using Microsoft.Win32;
 using System.Collections.Generic;
 [assembly:AssemblyTitle("番映互联")]
-[assembly:AssemblyVersion("3.6.0.0")]
+[assembly:AssemblyVersion("3.7.1.0")]
 class Wizard:Form {
  static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BanYingConnect");
  static string work=Path.Combine(root,"work"), installed=Path.Combine(root,"BanYing.exe"), exe=Application.ExecutablePath;
@@ -137,7 +137,7 @@ class Wizard:Form {
     if(auto.Checked)k.SetValue("BanYingConnect",Quote(installed)+" /run");else k.DeleteValue("BanYingConnect",false);
    }
    using(var k=Registry.CurrentUser.CreateSubKey(appKey)){
-    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.6.0");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
+    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.7.1");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
    }
    await Task.Run(()=>Start());
    restart=false;busy=false;

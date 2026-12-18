@@ -25,10 +25,25 @@ try {
  }
  $roots=@($config.libraries)
  if(!$config.libraries){$roots=@($config.library)}
- $series=@{};$watched=@{};$seen=@{};$lastSeen=@{}
+ $premiere=@{};$regular=@{};$series=@{};$watched=@{};$seen=@{};$lastSeen=@{}
  foreach($b in $db.GetCollection('bangumis').FindAll()){
   $a=$b['AnimeId'].AsInt32
   if($a -le 0){continue}
+  foreach($v in $b['Metadata'].AsArray){
+   if($v.AsString -match '^(?:放送开始|上映年度|发售日|开始|首播)[:：]\s*((?:19|20)\d\d)[年.\-/]\s*(\d{1,2})(?:[月.\-/]\s*(\d{1,2}))?'){
+    $month=[int]$Matches[2]
+    if($month -ge 1 -and $month -le 12){$premiere[$a]=[int]$Matches[1]*10000+$month*100+[int]$Matches[3];break}
+   }
+  }
+  foreach($ep in $b['Episodes'].AsArray){
+   if(!$ep){continue}
+   $key=[string]$ep['EpisodeId'].AsInt64
+   $regular[$key]=$ep['EpisodeNumber'].AsString -match '^\d+$'
+   if(!$premiere[$a] -and $ep['EpisodeNumber'].AsString -eq '1' -and $ep['AirDate'].IsDateTime){
+    $date=$ep['AirDate'].AsDateTime.ToLocalTime()
+    if($date.Year -ge 1900){$premiere[$a]=[int]$date.ToString('yyyyMMdd')}
+   }
+  }
   $titles=@($b['Titles'].AsArray | ForEach-Object {$_['Title'].AsString} | Select-Object -Unique)
   $series[$a]=@{total=$b['EpisodeTotal'].AsInt32;aliases=($titles -join ' ')}
  }
@@ -61,7 +76,7 @@ try {
   if(!$pic -and [IO.File]::Exists("$cache\LibraryImage\$h.jpg")){$pic=$h}
   $last=if($null -eq $x["LastPlay"].AsDateTime){[datetime]::MinValue}else{[datetime]$x["LastPlay"].AsDateTime}
   if($times[$p] -gt $last){$last=$times[$p]}
-  [pscustomobject]@{id=$x['FileId'].AsGuid.ToString();path=$p;aid=if($a -gt 0){"$a"}else{"folder-"+[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetDirectoryName($p).ToLowerInvariant()))).Replace('-','')};eid=$e;seenAt=$seen["$e"];seriesAt=$lastSeen[$a];watched=$watched[$a];episodeTotal=$series[$a].total;aliases=$series[$a].aliases;title=if($title){$title}else{Split-Path (Split-Path $p) -Leaf};ep=if($ep){$ep}else{$name};name=$name;size=$x['Size'].AsInt64;pic=$pic;last=$last.ToUniversalTime().Ticks/10000000;played=([DateTimeOffset]$last.ToUniversalTime()).ToUnixTimeMilliseconds();duration=$x['Duration'].AsInt32;added=$x['IncludeTime'].AsDateTime.Ticks/10000000;pos=$pos[$p];rel=$rel[$name]}
+  [pscustomobject]@{id=$x['FileId'].AsGuid.ToString();path=$p;aid=if($a -gt 0){"$a"}else{"folder-"+[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetDirectoryName($p).ToLowerInvariant()))).Replace('-','')};eid=$e;air=[int]$premiere[$a];special=($regular["$e"] -eq $false);seenAt=$seen["$e"];seriesAt=$lastSeen[$a];watched=$watched[$a];episodeTotal=$series[$a].total;aliases=$series[$a].aliases;title=if($title){$title}else{Split-Path (Split-Path $p) -Leaf};ep=if($ep){$ep}else{$name};name=$name;size=$x['Size'].AsInt64;pic=$pic;last=$last.ToUniversalTime().Ticks/10000000;played=([DateTimeOffset]$last.ToUniversalTime()).ToUnixTimeMilliseconds();duration=$x['Duration'].AsInt32;added=$x['IncludeTime'].AsDateTime.Ticks/10000000;pos=$pos[$p];rel=$rel[$name]}
  }
  if(!$list){$list=@()}
  [IO.File]::WriteAllText("$PSScriptRoot/work/library.tmp",(ConvertTo-Json -InputObject @($list) -Depth 6 -Compress),[Text.UTF8Encoding]::new($false))

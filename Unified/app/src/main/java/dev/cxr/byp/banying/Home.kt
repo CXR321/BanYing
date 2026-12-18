@@ -20,6 +20,10 @@ class Home:Activity(){
     override fun onActivityResult(code:Int,result:Int,data:Intent?){
         super.onActivityResult(code,result,data)
         if(code==32||code==33)window.decorView.visibility=android.view.View.VISIBLE
+        if(code==74 && result==RESULT_OK)data?.data?.let{uri->
+            val ok=runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)}.isSuccess
+            Toast.makeText(this,if(ok)"已授权，请重新打开同目录视频" else "未取得文件夹权限",Toast.LENGTH_SHORT).show()
+        }
         if(code==31 && result==RESULT_OK)library.file(data?.data)
     }
     override fun onResume(){super.onResume();library.resume()}
@@ -30,7 +34,11 @@ class Home:Activity(){
 
 class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?=null,
     private val cast:((Intent)->Unit)?=null,private val fold:(()->Unit)?=null):ContextWrapper(host){
+    val captions=Captions(host)
     val web=WebView(host)
+    fun openCaptions(){
+        web.postDelayed({if(!disposed)web.evaluateJavascript("window.captionMenu?.()",null)},300)
+    }
     private val link get()=Link.shared(host)
     private val pairing=Pairing(host){event,value->
         if(!disposed)web.evaluateJavascript("window.pairStatus?.("+JSONObject.quote(event)+","+JSONObject.quote(value)+")",null)
@@ -124,7 +132,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                         docs[num]=grant.uri
                         list.put(JSONObject().put("name",name).put("num",num))
                     }
-                    return json(JSONObject().put("paired",link.key!=null).put("files",list))
+                    return json(JSONObject().put("paired",link.key!=null).put("ready",link.control?.isClosed==false && link.stream?.isClosed==false).put("files",list))
                 }
                 "/state","/list","/sync","/add"->{
                     if(link.control==null)return bad()
@@ -140,6 +148,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                             val key=x.getString("id")
                             if(key.matches(Regex("[a-f0-9-]{36}")))catalog[key]=x.optLong("size")
                         }
+                        android.util.Log.i("BanHome","catalog ready, items="+all.length())
                     }
                     return reply(bytes)
                 }
@@ -155,6 +164,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                     }
                     return json(JSONObject().put("removed",num))
                 }
+                "/captions"->return json(captions.status())
                 "/action"->{
                     val cmd=arg("cmd")
                     val id=arg("id")
@@ -188,9 +198,11 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                                 "approve"->if(!spatial)pairing.confirm(code)
                                 "endPair"->pairing.cancel()
                                 "installer"->if(!spatial)pairing.export()
+                                "subtitleFolder"->if(!spatial)host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),74)
+                                "subtitle"->if(spatial&&(code=="off"||code=="auto"||code.matches(Regex("[a-f0-9-]{36}"))))captions.choose(code)
                                 "permission"->host.requestPermissions(arrayOf(android.Manifest.permission.READ_MEDIA_VIDEO),72)
                                 "file"->if(spatial)web.evaluateJavascript("browseMedia()",null) else {fileBase=base;host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"),31)}
-                                "manage"->if(!spatial)startActivity(Intent(host,Shelf::class.java))
                                 "back"->fold?.invoke()
                                 "leave"->if(picking)host.finish()
                                 "play"->if(uri!=null && (!picking || expected==base))show(uri,id,sec,arg("title"),arg("queue"))
@@ -261,5 +273,5 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
     }
     fun resume(){web.onResume();web.evaluateJavascript("window.wake?.()",null)}
     fun pause(){web.evaluateJavascript("window.sleepPage?.()",null);web.onPause()}
-    fun dispose(){disposed=true;pairing.cancel();web.destroy()}
+    fun dispose(){disposed=true;captions.dispose();pairing.cancel();web.destroy()}
 }

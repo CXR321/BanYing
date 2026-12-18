@@ -108,6 +108,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                     Pill(if(dmOn)"弹幕 开" else "弹幕 关",dmOn){act("dm")}
                     Pill("更新弹幕"){act("dmSync")}
                 }
+                Pill("字幕"){act("subtitles")}
                 Pill("番映"){act("library")}
             }
             Row(verticalAlignment=Alignment.CenterVertically){

@@ -162,19 +162,21 @@ fun Cinema() {
         timeline=withContext(Dispatchers.IO){runCatching{loadTimeline(room,f)}.getOrNull()}
         if(timeline==null && f.dmSize>0)dmLabel="弹幕读取失败"
     }
-    LaunchedEffect(dmBuffer,dmOn,timeline,ready,current){
+    LaunchedEffect(current,timeline){side.captions.bind(current?.uri,timeline?.sharedSubtitle)}
+    val subtitle=side.captions.track
+    LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,ready,current){
         val layer=dmEntity?:return@LaunchedEffect
         layer.enabled=false
         val surface=dmBuffer?.acquireSurface()?:return@LaunchedEffect
-        val track=timeline?:return@LaunchedEffect
-        if(!dmOn||!ready)return@LaunchedEffect
+        val track=if(dmOn)timeline else null
+        if(!ready || (track==null && subtitle==null))return@LaunchedEffect
         var last=-1
         try{
-            while(isActive && ready && timeline===track && surface.isValid){
+            while(isActive && ready && surface.isValid){
                 val ms=mp.currentPosition
-                if(last!=ms){
+                if(last!=ms && (last<0 || track!=null || subtitle?.event(ms)!=subtitle?.event(last))){
                     withContext(Dispatchers.Default){
-                        track.renderFrame(surface,ms)
+                        track.renderFrame(surface,ms,subtitle)
                     }
                     if(last<0)layer.enabled=true
                     last=ms
@@ -330,6 +332,7 @@ fun Cinema() {
             "forward" -> seek(position+10000)
             "settings" -> {settings=!settings;playlist=false}
             "list","shelf","open" -> {sideOpen=!sideOpen;settings=false}
+            "subtitles" -> {sideOpen=true;settings=false;side.openCaptions()}
             "dm" -> {dmOn=!dmOn;prefs.edit().putBoolean("dm",dmOn).apply()}
             "retry" -> {current=null;sync.unload(false)}
             "pickFirst" -> if(items.isNotEmpty())publish(items.first().uri)

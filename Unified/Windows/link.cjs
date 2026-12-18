@@ -1,17 +1,17 @@
 const fs=require('fs'),tls=require('tls'),{execFile}=require('child_process'),run=require('util').promisify(execFile),{once}=require('events'),readline=require('readline')
 module.exports=function link(token,port,update,readBlock){
  const {candidates}=require('./pair.cjs'),saved=JSON.parse(fs.readFileSync('work/peer.json','utf8')),cert=Buffer.from(saved.cert,'base64')
- let control,data,stream,ack,peer='',n=0
+ let reconnectUntil=0,control,data,stream,ack,peer='',n=0
  async function discover(){
  try{
- if(!control?.readyForApp){const ips=[...new Set([saved.ip,...candidates()])];const ip=ips[n++%ips.length];if(ip!==peer){control?.destroy();stream?.destroy();data?.destroy();peer=ip}}
+ if(!control?.readyForApp && (!control || control.destroyed) && Date.now()>=reconnectUntil){const ips=[...new Set([saved.ip,...candidates()])];const ip=ips[n++%ips.length];if(ip!==peer){control?.destroy();stream?.destroy();data?.destroy();peer=ip}}
  if(peer){
  if(!control||control.destroyed)control=dial(peer,'api')
  if(!stream||stream.destroyed)stream=dial(peer,'stream')
  if(!data||data.destroyed)data=dial(peer,'file')
  }
  }catch(e){console.error(e.message)}
- setTimeout(discover,control?.readyForApp?1800:900)
+ setTimeout(discover,control?.readyForApp?1500:650)
  }
  function dial(host,mode){
  const socket=tls.connect({host,port:38752,rejectUnauthorized:false},()=>{
@@ -22,7 +22,7 @@ module.exports=function link(token,port,update,readBlock){
  socket.setTimeout(4000,()=>socket.destroy())
  socket.setKeepAlive(true,8000)
  socket.on('error',()=>{})
- socket.on('close',()=>{if(socket===control){socket.readyForApp=false;update(false)};if(socket===data&&ack)ack(Error('连接中断，请重试'))})
+ socket.on('close',()=>{if(socket===control){if(socket.readyForApp)reconnectUntil=Date.now()+12000;socket.readyForApp=false;update(false)};if(socket===data&&ack)ack(Error('连接中断，请重试'))})
  const reader=readline.createInterface({input:socket})
  reader.on('error',()=>{})
  reader.on('line',async line=>{
@@ -39,7 +39,7 @@ module.exports=function link(token,port,update,readBlock){
  const reply=update(true,m)
  let buf=reply?Buffer.from(JSON.stringify(reply)):Buffer.alloc(0)
  if(m.url!=='ping'){
- if(!/^\/(danmaku|list|state|sync|add|cancel|img\/[0-9a-f]+)(\?|$)/i.test(m.url))throw Error('bad path')
+ if(!/^\/(subtitle|danmaku|list|state|sync|add|cancel|img\/[0-9a-f]+)(\?|$)/i.test(m.url))throw Error('bad path')
  const res=await fetch('http://127.0.0.1:'+port+m.url,{method:m.post?'POST':'GET',headers:{'x-shelf':token}})
  if(res.ok)buf=Buffer.from(await res.arrayBuffer())
  }

@@ -73,9 +73,10 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         val cr=context.contentResolver
         val key=if(uri.isShelfStream())uri.pathSegments[1].take(8) else commentKey(videoName(cr,uri))
         if(uri.isShelfStream() && key!=null)dev.cxr.arc.syncComments(cr,key,false)
-        val dm=key?.let{runCatching{
+        val rawComments=key?.let{runCatching{
             cr.openInputStream(Uri.parse("content://dev.cxr.byp.banying.progress/dm/$key"))?.use{it.readNBytes(8388609)}
         }.onFailure{Log.w("Duo","comments unavailable",it)}.getOrNull()?.takeIf{it.size in 1..8388608}}
+        val dm=dev.cxr.byp.banying.attachSubtitle(context,uri,rawComments)
         check(connected && !closed)
         if(!host)ensureReverse()
         synchronized(selection){
