@@ -44,7 +44,7 @@ const normalize=v=>String(v||'').normalize('NFKC').toLowerCase().replace(/[\s._�
 
 if(side)document.documentElement.classList.add("stage")
 const api=async(path,args={})=>{
- const r=await fetch('/'+path+'?'+new URLSearchParams(args),{method:path==='remove-local'?'POST':'GET',headers:{'X-Session':'__SESSION__'},signal:AbortSignal.timeout(18000)})
+ const r=await fetch('/'+path+'?'+new URLSearchParams(args),{method:['remove-local','cloud'].includes(path)?'POST':'GET',headers:{'X-Session':'__SESSION__'},signal:AbortSignal.timeout(path==='cloud'?44000:18000)})
  if(!r.ok)throw Error(path)
  return r.json()
 }
@@ -246,10 +246,11 @@ function detail(i,n){
   selected=j
   const e=a.eps[j]
   $('selectedTitle').textContent=e.ep||e.name||'正片'
-  $('selectedSource').textContent=[src(e),time(e.duration),e.sec?'上次看到 '+time(e.sec):''].filter(Boolean).join(' · ')
+  $('selectedSource').textContent=[src(e),time(e.duration),e.sec?'上次看到 '+time(e.sec):'',e.cloudHistory==='ack'?'弹弹play 已上传':e.cloudHistory==='unconfirmed'?'云端未确认':''].filter(Boolean).join(' · ')
   d.querySelector('.seriesInfo .pill').onclick=()=>star(i,j)
   $('episodeActions').innerHTML=btn(playLabel(e),'play('+i+','+j+')','play','btn primary')+
     (e.localName?localAction(e,i,j):e.num<0?btn('从片库移除（保留文件）','forget('+e.num+')'):'')+
+    (!side&&online&&e.cloudHistory==='unconfirmed'&&(e.finished||e.sec>=e.duration*.9)?btn('电脑补记','confirmCloud('+i+','+j+')'):'')+
     (!side&&!e.num&&online?btn('保存本集到头显','download('+i+','+j+')','down'):'')
   d.querySelectorAll('.episodeGrid button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.index===j)))
  }
@@ -272,6 +273,19 @@ function detail(i,n){
  if(indices.length>1)page(Math.floor(indices.indexOf(n)/12))
 }
 function star(i,n){const k=data[i].key;favorites.has(k)?favorites.delete(k):favorites.add(k);localStorage.favorites=JSON.stringify([...favorites]);draw();detail(i,n)}
+function confirmCloud(i,j){
+ const e=data[i].eps[j]
+ modal('补记这一话？','<p>'+esc(e.ep||e.name)+'</p><p>将使用已登录的电脑弹弹play 打开本集、跳转并尝试停止。电脑可能出声，最近播放和续看位置可能改变。请确保电脑空闲且已开启记录同步。</p>'+btn('打开并补记','sendCloud()','play','btn primary')+btn('取消','d.close()'))
+ window.sendCloud=async()=>{
+  modal('正在等待电脑回执','<p>请勿切换电脑播放器。</p>')
+  let status='failed'
+  try{status=(await api('cloud',{id:e.id})).status}catch{}
+  if(status==='ack')e.cloudHistory='ack'
+  const msg={ack:'弹弹play 已确认上传',busy:'电脑正在使用，请稍后再试',unavailable:'请检查电脑端版本和记录同步设置',mismatch:'未能核对剧集，请检查电脑播放器',changed:'播放内容已改变，已停止操作',unconfirmed:'暂未收到云端回执，请稍后刷新'}
+  note(msg[status]||'未确认上传，请查看电脑播放器')
+  if(d.open&&d.innerText.includes('正在等待电脑回执'))d.querySelector('p').textContent=msg[status]||'未确认上传，请查看电脑播放器'
+ }
+}
 async function download(i,n){try{await api('add',{id:data[i].eps[n].id});note('已加入下载队列，完成后可在「头显」中播放');changed=true;refresh()}catch{note('下载失败，请检查电脑连接')}}
 function search(){modal('搜索片库','<input placeholder="片名、别名、文件名或文件夹" id="query" oninput="find(this.value)"><div id="res" class="scroll"></div>');find('');$('query').focus()}
 function gMatches(a,v){return a.search.includes(normalize(v))}
@@ -348,9 +362,9 @@ async function captionMenu(){
    if(state.loading){await new Promise(r=>setTimeout(r,300));continue}
    captionFiles=state.files||[]
    const mode=state.pick||'auto',selected=mode==='auto'?state.auto:mode
-   const status=state.error||(mode==='off'?'已关闭外挂字幕':state.name?(mode==='auto'?'自动匹配 · ':'手动选择 · ')+state.name:'未匹配到字幕')
+   const status=state.error||(state.visible===false?'已隐藏 · '+(state.name||'无字幕'):state.name?(mode==='auto'?'自动匹配 · ':'手动选择 · ')+state.name:'未匹配到字幕')
    const hint=captionFiles.length?'可从同目录手动选择。选择会随这部影片保存。':state.name?'正在使用随影片传来的字幕。':'支持 ASS、SSA、SRT、VTT。电脑串流请更新互联服务。头显本地视频可在首页「头显」中授权字幕所在目录。'
-   modal('外挂字幕','<p style="overflow-wrap:anywhere">'+esc(status)+'</p><div class="actions">'+btn('自动匹配',"chooseCaption('auto')",'',mode==='auto'?'pill primary':'pill')+btn('关闭字幕',"chooseCaption('off')",'',mode==='off'?'pill primary':'pill')+btn('返回影院',"d.close();act('back')",'back','pill')+'</div><p>'+hint+'</p>'+(captionFiles.length?'<input id="subQuery" placeholder="搜索字幕文件名" oninput="filterCaptions()"><div class="scroll" id="subRows"></div>':''))
+   modal('外挂字幕','<p style="overflow-wrap:anywhere">'+esc(status)+'</p><div class="actions">'+btn('自动匹配',"chooseCaption('auto')",'',mode==='auto'?'pill primary':'pill')+btn(state.visible===false?'显示字幕':'隐藏字幕',state.visible===false?"chooseCaption('show')":"chooseCaption('off')",'','pill')+btn('返回影院',"d.close();act('back')",'back','pill')+'</div><p>'+hint+'</p>'+(captionFiles.length?'<input id="subQuery" placeholder="搜索字幕文件名" oninput="filterCaptions()"><div class="scroll" id="subRows"></div>':''))
    if($('subRows')){
     for(const s of captionFiles){s.selected=s.id===selected;s.auto=s.id===state.auto}
     filterCaptions()

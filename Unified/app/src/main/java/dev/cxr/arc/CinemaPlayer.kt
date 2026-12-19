@@ -34,7 +34,10 @@ internal suspend fun needsSoftware(context:Context,uri:Uri):Boolean=withContext(
 }
 
 internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor){
-    private val engine=LibVLC(ctx.applicationContext,arrayListOf("--no-video-title-show","--no-osd","--avcodec-threads=4","--file-caching=900"))
+    private val engine=LibVLC(ctx.applicationContext,arrayListOf(
+        "--no-video-title-show","--no-osd","--avcodec-threads=4","--file-caching=1200","--no-avcodec-corrupted","--no-drop-late-frames",
+        "--avcodec-skip-frame=0","--avcodec-skip-idct=0","--no-skip-frames"
+    ))
     private val player=Vlc(engine)
     private var released=false
     private var started=false

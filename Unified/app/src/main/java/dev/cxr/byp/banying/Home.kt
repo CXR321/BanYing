@@ -210,6 +210,13 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                     }
                     return json(JSONObject().put("paired",link.key!=null).put("ready",link.control?.isClosed==false && link.stream?.isClosed==false).put("files",list))
                 }
+                "/cloud"->{
+                    val id=arg("id")
+                    require(r.method=="POST"&&catalog.containsKey(id))
+                    val bytes=link.request("/cloud?id="+id,true)
+                    if(bytes.isEmpty())return bad()
+                    return reply(bytes)
+                }
                 "/state","/list","/sync","/add"->{
                     if(link.control==null)return bad()
                     val id=arg("id")
@@ -278,7 +285,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                                 "installer"->if(!spatial)pairing.export()
                                 "subtitleFolder"->if(!spatial)host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),74)
-                                "subtitle"->if(spatial&&(code=="off"||code=="auto"||code.matches(Regex("[a-f0-9-]{36}"))))captions.choose(code)
+                                "subtitle"->if(spatial&&(code=="off"||code=="show"||code=="auto"||code.matches(Regex("[a-f0-9-]{36}"))))captions.choose(code)
                                 "permission"->host.requestPermissions(arrayOf(android.Manifest.permission.READ_MEDIA_VIDEO),72)
                                 "file"->if(spatial)web.evaluateJavascript("browseMedia()",null) else {fileBase=base;host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"),31)}
                                 "back"->fold?.invoke()

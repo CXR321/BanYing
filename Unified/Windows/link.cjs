@@ -39,7 +39,7 @@ module.exports=function link(token,port,update,readBlock){
  const reply=update(true,m)
  let buf=reply?Buffer.from(JSON.stringify(reply)):Buffer.alloc(0)
  if(m.url!=='ping'){
- if(!/^\/(subtitle|danmaku|list|state|sync|add|cancel|img\/[0-9a-f]+)(\?|$)/i.test(m.url))throw Error('bad path')
+ if(!/^\/(subtitle|danmaku|list|state|sync|cloud|add|cancel|img\/[0-9a-f]+)(\?|$)/i.test(m.url))throw Error('bad path')
  const res=await fetch('http://127.0.0.1:'+port+m.url,{method:m.post?'POST':'GET',headers:{'x-shelf':token}})
  if(res.ok)buf=Buffer.from(await res.arrayBuffer())
  }

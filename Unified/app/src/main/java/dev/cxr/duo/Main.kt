@@ -170,7 +170,7 @@ fun Cinema() {
         if(timeline==null && f.dmSize>0)dmLabel="弹幕读取失败"
     }
     LaunchedEffect(current,timeline){side.captions.bind(current?.uri,timeline?.sharedSubtitle)}
-    val subtitle=side.captions.track
+    val subtitle=side.captions.track.takeIf{side.captions.visible}
     LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,ready,current){
         val layer=dmEntity?:return@LaunchedEffect
         layer.enabled=false
@@ -178,9 +178,11 @@ fun Cinema() {
         val track=if(dmOn)timeline else null
         if(!ready || (track==null && subtitle==null))return@LaunchedEffect
         var last=-1
+        val clock=dev.cxr.arc.OverlayClock()
         try{
             while(isActive && ready && surface.isValid){
-                val ms=mp.currentPosition
+                val begin=android.os.SystemClock.elapsedRealtime()
+                val ms=clock.position(mp.currentPosition,playing,1f)
                 if(last!=ms && (last<0 || track!=null || subtitle?.event(ms)!=subtitle?.event(last))){
                     withContext(Dispatchers.Default){
                         track.renderFrame(surface,ms,subtitle)
@@ -188,7 +190,8 @@ fun Cinema() {
                     if(last<0)layer.enabled=true
                     last=ms
                 }
-                delay(if(playing)COMMENT_FRAME_MS else 100L)
+                val frame=if(track!=null)COMMENT_FRAME_MS else 32L
+                delay(if(playing)(frame-(android.os.SystemClock.elapsedRealtime()-begin)).coerceAtLeast(1L) else 90L)
             }
         }catch(e:CancellationException){throw e}
         catch(e:Exception){if(!surface.isValid)return@LaunchedEffect;Log.e("DuoCinema","overlay",e);dmLabel="弹幕显示失败"}
@@ -333,6 +336,7 @@ fun Cinema() {
             "forward" -> seek(position+10000)
             "settings" -> {settings=!settings;playlist=false}
             "list","shelf","open" -> {sideOpen=!sideOpen;settings=false}
+            "subToggle" -> side.captions.toggle()
             "subtitles" -> {sideOpen=true;settings=false;side.openCaptions()}
             "dm" -> {dmOn=!dmOn;prefs.edit().putBoolean("dm",dmOn).apply()}
             "retry" -> {current=null;sync.unload(false)}
@@ -538,7 +542,7 @@ fun Cinema() {
         }
         AttachmentPanel("remote") {
             if(browsing && !room.closed) LibraryPanel(items,shelfAvailable,status,mic,{action(it)},{publish(it.uri)})
-            else Deck(title,visible,playing,position,duration,if(countdown>0) "看向前方，$countdown 秒后居中" else status,
+            else Deck(title,side.captions.visible,visible,playing,position,duration,if(countdown>0) "看向前方，$countdown 秒后居中" else status,
                 zoom,distance,tilt,trim,curve,headSeconds,showFriend,mic,settings,canPick,environment,dmOn,timeline!=null,!ready && !empty && status.contains("失败"),{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->

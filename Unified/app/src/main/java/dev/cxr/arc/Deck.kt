@@ -65,7 +65,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 
-@Composable fun Deck(title:String, hasDm:Boolean, dmOn:Boolean, dmLabel:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
+@Composable fun Deck(title:String,subOn:Boolean, hasDm:Boolean, dmOn:Boolean, dmLabel:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
     zoom:Int, distance:Int, tilt:Int, curve:Int, speed:Float, settings:Boolean, playlist:Boolean, autoplay:Boolean, environment:Int,current:Int,trim:Int,
     titles:List<String>, select:(Int)->Unit,act:(String)->Unit, seek:(Float)->Unit){
     var browse by remember(current,playlist){ mutableIntStateOf(current) }
@@ -89,7 +89,8 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                     Pill(if(dmOn)"弹幕 开" else "弹幕 关",dmOn){act("dm")}
                     Pill("更新弹幕"){act("dmSync")}
                 }
-                Pill("字幕"){act("subtitles")}
+                Pill(if(subOn)"字幕 开" else "字幕 关",subOn){act("subToggle")}
+                Pill("选字幕"){act("subtitles")}
                 Pill("番映"){act("library")}
             }
             Row(verticalAlignment=Alignment.CenterVertically){

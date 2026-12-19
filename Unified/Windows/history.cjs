@@ -58,6 +58,10 @@ function acknowledge(queue,result){
 function merge(x){
  const {path,src,rel,...v}=x
  const r=records[x.id]
+ // The local index may be populated by our own writeback. Only a later
+ // desktop server acknowledgment is evidence for this viewing.
+ if(r&&x.eid&&r.sec>=30)v.cloudHistory=x.uploadReceipt>=r.at-1000?'ack':'unconfirmed'
+ delete v.uploadReceipt
  v.dm=src.length
  v.preview=records[x.id+':test']
  v.sec=Math.round((x.pos||0)*x.duration)

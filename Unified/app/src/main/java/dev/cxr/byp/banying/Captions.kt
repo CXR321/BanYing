@@ -128,14 +128,19 @@ class Captions(private val ctx:Context){
     @Volatile private var info=JSONObject()
     var track by mutableStateOf<CaptionTrack?>(null)
         private set
-    fun status()=info
-    fun dispose(){scope.cancel()}
+    var visible by mutableStateOf(true)
+        private set
+    fun toggle(){ visible=!visible }
+    fun status()=JSONObject(info.toString()).put("visible",visible)
+    fun dispose(){scope.cancel();track?.close()}
     fun bind(uri:Uri?,shared:JSONObject?=null){
-        job?.cancel();source=uri;incoming=shared;track=null
+        job?.cancel();track?.close();source=uri;incoming=shared;track=null
         key=uri?.let{uid(it.toString())}.orEmpty()
-        choose(if(key.isEmpty())"auto" else prefs.getString(key,"auto")?:"auto",false)
+        choose(prefs.getString(key,"auto")?.takeUnless{it=="off"}?:"auto",false)
     }
     fun choose(pick:String,save:Boolean=true){
+        if(pick=="off"||pick=="show"){visible=pick=="show";return}
+        if(save)visible=true
         job?.cancel()
         val uri=source
         val shared=incoming
@@ -143,23 +148,22 @@ class Captions(private val ctx:Context){
         job=scope.launch{
             val result=withContext(Dispatchers.IO){
                 runCatching{
-                    var obj=if(uri!=null)selected(ctx,uri,if(pick=="off")"auto" else pick)
+                    var obj=if(uri!=null)selected(ctx,uri,pick)
                         else JSONObject(shared?.toString()?:"{}")
                     if(!save && uri!=null && pick !in listOf("auto","off") && !obj.has("content"))obj=selected(ctx,uri,"auto").put("fallback",true)
                     val data=obj.remove("content") as? String
                     obj.put("pick",if(obj.optBoolean("fallback"))"auto" else pick)
-                    val decoded=if(pick=="off"||data.isNullOrEmpty())null else runCatching{CaptionTrack(obj.getString("name"),data)}.getOrElse{
+                    val decoded=if(data.isNullOrEmpty())null else runCatching{CaptionTrack(obj.getString("name"),data)}.getOrElse{
                         obj.put("error","字幕格式无法解析，请选择其他文件")
                         null
                     }
                     obj to decoded
                 }.onFailure{Log.w("BanSub","caption load failed "+it.javaClass.simpleName)}.getOrNull()
             }
-            if(pick=="off")track=null
             if(result==null){
                 info=JSONObject().put("error","字幕读取失败，请重试或更换文件")
             }else{
-                info=result.first;track=result.second
+                track?.close();info=result.first;track=result.second
                 if(save&&!info.has("error")&&key.isNotEmpty())prefs.edit().putString(key,pick).apply()
             }
         }
@@ -169,6 +173,8 @@ class Captions(private val ctx:Context){
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class CaptionTrack(name:String,encoded:String){
     private val source:Subtitle
+    private var styled:StyledAss?=null
+    @Synchronized fun close(){styled?.close();styled=null}
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply{
         textAlign=Paint.Align.CENTER;strokeJoin=Paint.Join.ROUND;isFakeBoldText=true
     }
@@ -189,10 +195,13 @@ class CaptionTrack(name:String,encoded:String){
         }
         source=parser.parseToLegacySubtitle(bytes,0,bytes.size)
         require(source.eventTimeCount>0)
-        Log.i("BanSub","loaded "+source.eventTimeCount+" events")
+        if(parser is SsaParser)styled=runCatching{StyledAss(bytes)}.onFailure{Log.w("BanSub","ASS fallback",it)}.getOrNull()
+        Log.i("BanSub","loaded "+source.eventTimeCount+" events styled="+(styled!=null))
     }
-    fun event(ms:Int)=source.getNextEventTimeIndex(ms*1000L)
-    fun draw(canvas:Canvas,ms:Int){
+    fun event(ms:Int)=if(styled!=null)ms/32 else source.getNextEventTimeIndex(ms*1000L)
+    @Synchronized fun occupiesTop(ms:Int)=styled?.prepare(ms)==true
+    @Synchronized fun draw(canvas:Canvas,ms:Int){
+        styled?.let{it.draw(canvas,ms);return}
         val index=event(ms)
         if(index!=last||last==-1){
             lines=source.getCues(ms*1000L).flatMap{it.text?.toString().orEmpty().lines()}

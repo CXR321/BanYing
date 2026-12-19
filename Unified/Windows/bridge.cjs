@@ -14,10 +14,10 @@ function sources(x,lookup){
  }
  return out
 }
-let lastStreamRead=0,writing=false,retryAfter=0,dbStatus=''
+let cloudBusy=false,lastStreamRead=0,writing=false,retryAfter=0,dbStatus=''
 const player=require('./player.cjs')
 async function writeHistory(){
- if(!cfg.writeback||!root||writing||loading||active||pending.size||Date.now()<retryAfter)return
+ if(cloudBusy||!cfg.writeback||!root||writing||loading||active||pending.size||Date.now()<retryAfter)return
  const all=history.pending(), queue={}
  for(const x of lib){
   const r=all[x.id]
@@ -42,7 +42,7 @@ async function writeHistory(){
  const result=JSON.parse(stdout.replace(/^\uFEFF/,''))
  history.acknowledge(queue,result)
  setTimeout(refresh,4000)
- dbStatus=Object.keys(result).length===Object.keys(queue).length?'观看记录已同步':'部分进度等待匹配'
+ dbStatus=Object.keys(result).length===Object.keys(queue).length?'已写入电脑本地':'部分进度等待匹配'
  retryAfter=Date.now()+(restart?600000:60000)
  }catch{
  dbStatus='进度待同步，等待弹弹play 空闲';retryAfter=Date.now()+120000
@@ -57,18 +57,23 @@ async function refresh(){
  await run(ps,['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File','index.ps1'],{windowsHide:true})
  index=JSON.parse(read('work/library.json'))
  }catch{console.warn("Metadata unavailable; using shared files")}
- const lookup=new Map(),byCount=new Map()
+ const lookup=new Map(),byCount=new Map(), receipts=new Map()
  for(let f of (fs.existsSync(third)?fs.readdirSync(third):[]).filter(f=>f.startsWith('b-'))){
  const file=path.join(third,f),xml=read(file),count=(xml.match(/<Comment /g)||[]).length
  const time=Date.parse(xml.match(/LastEditTime="([^"]+)/)?.[1])
  if(count&&time){if(!byCount.has(count))byCount.set(count,[]);byCount.get(count).push({time,file})}
  }
  for(let f of (fs.existsSync(path.join(root,'Log'))?fs.readdirSync(path.join(root,'Log')):[]).filter(f=>/^\d+\.txt$/.test(f))){
- for(let m of read(path.join(root,'Log',f)).matchAll(/^(.{19}) .*?Get comments from provider: (https:\/\/[^ ]*bilibili[^ ]*) Count: (\d+)/gm)){
+ const log=read(path.join(root,'Log',f))
+ for(const hit of log.matchAll(/^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) .*?Add play history to server success\. EpisodeId: (\d+)\./gm)){
+  const eid=Number(hit[2]),stamp=Date.parse(hit[1].replace(' ','T'))
+  if(stamp>(receipts.get(eid)||0))receipts.set(eid,stamp)
+ }
+ for(let m of log.matchAll(/^(.{19}) .*?Get comments from provider: (https:\/\/[^ ]*bilibili[^ ]*) Count: (\d+)/gm)){
  let a=byCount.get(+m[3])?.filter(v=>Math.abs(v.time-Date.parse(m[1]))<=2000)
  if(a?.length===1)lookup.set(m[2],a[0].file)
  }}
- lib=(await folders.collect(cfg.libraries||cfg.library,index)).map(x=>({...x,src:x.plain?[]:sources(x,lookup)}))
+ lib=(await folders.collect(cfg.libraries||cfg.library,index)).map(x=>({...x,uploadReceipt:receipts.get(x.eid),src:x.plain?[]:sources(x,lookup)}))
  info='同步于 '+new Date().toTimeString().slice(0,5)
  }catch(e){console.error(e.message);info='同步失败，请检查弹弹play 目录'}finally{loading=false}
 }
@@ -176,6 +181,19 @@ const server=http.createServer(async(req,res)=>{
  }
  if(p==='/list')return res.end(JSON.stringify(lib.map(history.merge)))
  if(req.method==='POST'){
+ if(p==='/cloud'){
+  const x=lib.find(v=>v.id===u.searchParams.get('id'))
+  const row=x&&history.merge(x)
+  if(!cfg.writeback||!root||!x||x.plain||!x.eid||!x.duration||row.cloudHistory!=='unconfirmed'||row.pos<.90||!folders.allowed(cfg.libraries||cfg.library,x.path))return res.end('{"status":"unavailable"}')
+  if(writing||cloudBusy||active||Date.now()-lastStreamRead<15000)return res.end('{"status":"busy"}')
+  cloudBusy=true
+  try{
+   const status=await player.cloud(root,row)
+   if(status==='ack')x.uploadReceipt=Date.now()
+   return res.end(JSON.stringify({status}))
+  }catch{return res.end('{"status":"failed"}')}
+  finally{cloudBusy=false}
+ }
  if(p==='/sync'){await refresh()}
  if(p==='/add'){
  const mode=u.searchParams.get('mode')

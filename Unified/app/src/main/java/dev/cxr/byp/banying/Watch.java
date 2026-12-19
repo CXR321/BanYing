@@ -102,6 +102,7 @@ public class Watch extends Activity {
      Link link=Link.shared(getContext());
      String id=u.getPathSegments().get(1);
      long length=Long.parseLong(u.getLastPathSegment());
+     Link.Window window=link.new Window(id,length);
      thread.start();
      return getContext().getSystemService(android.os.storage.StorageManager.class).openProxyFileDescriptor(
       ParcelFileDescriptor.MODE_READ_ONLY,new ProxyFileDescriptorCallback(){
@@ -114,7 +115,7 @@ public class Watch extends Activity {
          while(read<count && off<length){
           if(off<start||off>=start+bytes.length){
            long base=off/1048576*1048576;
-           bytes=link.block(id,base);start=base;
+           bytes=window.read(base);start=base;
           }
           int at=(int)(off-start),n=Math.min(count-read,bytes.length-at);
           if(n<=0)throw new java.io.IOException("short source");
@@ -123,7 +124,7 @@ public class Watch extends Activity {
          return read;
         }catch(Exception e){android.util.Log.e("BanYing","stream read "+off,e);throw new android.system.ErrnoException("stream",android.system.OsConstants.EIO,e);}
        }
-       public void onRelease(){thread.quitSafely();}
+       public void onRelease(){window.stop();thread.quitSafely();}
       },new Handler(thread.getLooper()));
     }catch(Exception e){thread.quitSafely();throw new java.io.FileNotFoundException(e.toString());}
     finally{Binder.restoreCallingIdentity(token);}

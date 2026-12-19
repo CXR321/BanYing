@@ -42,4 +42,49 @@ async function idle(root){
  const tasks=await (await request('download/tasks')).json()
  return Array.isArray(tasks)&&tasks.every(t=>t.IsDeleted||t.StateText==='Stopped')
 }
-module.exports={fetchSources,idle}
+// Explicit one-episode action only. Let the logged-in desktop player
+// handle authentication. Never treat HTTP success or a local write as a cloud receipt.
+async function submitViewing(root,x,request,receipt,delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+ const current=async()=> (await request('current/video',1600)).json()
+ const same=v=>Number(v.EpisodeId)===Number(x.eid)&&v.Seekable&&Math.abs(v.Duration-x.duration*1000)<5000
+ const idleState=await current()
+ if(idleState.Playing!==false||idleState.Duration!==0)return 'busy'
+ await request('load/id/'+x.id,4000)
+ let matched=false
+ try{
+  for(let i=0;i<20;i++){
+   await delay(300)
+   const v=await current()
+   if(!same(v))continue
+   matched=true
+   // Do not seek into automatic next-episode playback.
+   await request('control/seek/'+Math.max(0,Math.min(x.sec*1000,v.Duration-20000)))
+   for(let j=0;j<16;j++){
+    await delay(500)
+    if(receipt())return 'ack'
+    if(!same(await current()))return 'changed'
+   }
+   return 'unconfirmed'
+  }
+  return 'mismatch'
+ }finally{
+  if(matched&&same(await current()))await request('control/stop')
+ }
+}
+async function cloud(root,x){
+ if(!await idle(root))return 'busy'
+ const request=await player(root)
+ const now=new Date()
+ const log=path.join(root,'Log',[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('')+'.txt')
+ const start=fs.existsSync(log)?fs.statSync(log).size:0
+ return submitViewing(root,x,request,()=>{
+  if(!fs.existsSync(log))return false
+  const file=fs.openSync(log,'r')
+  try{
+   const tail=Buffer.alloc(256*1024)
+   const len=fs.readSync(file,tail,0,tail.length,start)
+   return tail.toString('utf8',0,len).includes('Add play history to server success. EpisodeId: '+x.eid+'.')
+  }finally{fs.closeSync(file)}
+ })
+}
+module.exports={fetchSources,idle,cloud,submitViewing}

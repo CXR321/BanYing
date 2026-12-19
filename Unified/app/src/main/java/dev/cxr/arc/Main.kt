@@ -171,7 +171,7 @@ fun Cinema() {
             val result=withContext(Dispatchers.IO){syncComments(cr,key,manual)}
             if(result>0||timeline==null)timeline=withContext(Dispatchers.IO){readComments(cr,key)}?:timeline
             dmLabel=when{
-                result>0->"已接收 · $result 条"
+                result>0->"精简显示 · ${timeline?.count?:0} 条"
                 result==-3->"弹弹play 拒绝请求 (403)"+if(timeline!=null)" · 使用缓存" else ""
                 result==-4->"弹弹play 服务不可用"+if(timeline!=null)" · 使用缓存" else ""
                 result==-2->if(timeline!=null)"使用缓存" else ""
@@ -182,7 +182,7 @@ fun Cinema() {
         }
     }
     LaunchedEffect(generation,current){side.captions.bind(episodes[current].uri)}
-    val subtitle=side.captions.track
+    val subtitle=side.captions.track.takeIf{side.captions.visible}
     LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,ready,generation,current){
         val layer=dmEntity?:return@LaunchedEffect
         layer.enabled=false
@@ -190,9 +190,11 @@ fun Cinema() {
         val track=if(dmOn)timeline else null
         if(!ready || (track==null && subtitle==null))return@LaunchedEffect
         var last=-1
+        val clock=dev.cxr.arc.OverlayClock()
         try{
             while(isActive && surface.isValid){
-                val ms=mp.currentPosition
+                val begin=android.os.SystemClock.elapsedRealtime()
+                val ms=clock.position(mp.currentPosition,playing,speed)
                 if(last!=ms && (last<0 || track!=null || subtitle?.event(ms)!=subtitle?.event(last))){
                     withContext(Dispatchers.Default){
                         track.renderFrame(surface,ms,subtitle)
@@ -200,7 +202,8 @@ fun Cinema() {
                     if(last<0)layer.enabled=true
                     last=ms
                 }
-                delay(if(playing)COMMENT_FRAME_MS else 100L)
+                val frame=if(track!=null)COMMENT_FRAME_MS else 32L
+                delay(if(playing)(frame-(android.os.SystemClock.elapsedRealtime()-begin)).coerceAtLeast(1L) else 90L)
             }
         }catch(e:CancellationException){throw e}
         catch(e:Exception){if(!surface.isValid)return@LaunchedEffect;Log.e("ArcCinema","overlay",e);dmLabel="弹幕显示失败"}
@@ -335,6 +338,7 @@ fun Cinema() {
         stamp++
         visible=true
         when(cmd){
+            "subToggle" -> side.captions.toggle()
             "subtitles" -> {sideOpen=true;settings=false;side.openCaptions()}
             "dm" -> {dmOn=!dmOn;Log.i("ArcCinema","comments enabled=$dmOn");prefs.edit().putBoolean("dm",dmOn).apply()}
             "dmSync" -> dmRefresh++
@@ -613,7 +617,7 @@ fun Cinema() {
                 }
             }){i->
                 local?.getOrNull(i)?.let{ loadQueue(listOf(it),0) }
-            } else Deck(title,dmKey!=null,dmOn,dmLabel,visible,playing,position,duration,if(countdown>0) "看向前方，$countdown 秒后居中" else status,
+            } else Deck(title,side.captions.visible,dmKey!=null,dmOn,dmLabel,visible,playing,position,duration,if(countdown>0) "看向前方，$countdown 秒后居中" else status,
                 zoom,distance,tilt,curve,speed,settings,playlist,autoplay,environment,current,trim,episodes.map{it.title},::select,{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->

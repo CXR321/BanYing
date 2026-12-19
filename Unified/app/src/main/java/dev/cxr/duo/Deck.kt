@@ -31,7 +31,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
         Label(s,if(on) ink else pale)
     }
 }
-@Composable fun Deck(title:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
+@Composable fun Deck(title:String,subOn:Boolean, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
     zoom:Int,distance:Int,tilt:Int,trim:Int, curve:Int, headSeconds:Int, showFriend:Boolean, mic:Boolean, settings:Boolean, canPick:Boolean,environment:Int,dmOn:Boolean,hasDm:Boolean,retry:Boolean,
     act:(String)->Unit, seek:(Float)->Unit){
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -50,7 +50,8 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 Label("一起看",mint,20)
                 Label(message.ifBlank { title },pale,20,Modifier.weight(1f).padding(horizontal=18.dp))
                 Label(if(headSeconds>0)"头向指示 · ${headSeconds}s" else "指示银幕 · 手柄按住侧握键 / 眼手长捏",Color(0xffaebecf),16)
-                Pill("字幕"){act("subtitles")}
+                Pill(if(subOn)"字幕 开" else "字幕 关",subOn){act("subToggle")}
+                Pill("选字幕"){act("subtitles")}
                 Pill(if(headSeconds>0)"结束" else "头向指示 8s",headSeconds>0){act("point")}
             }
             Row(verticalAlignment=Alignment.CenterVertically){
