@@ -44,7 +44,8 @@ class Lobby:Activity(){
         home()
         if(state==null)when(intent.getStringExtra("mode")){
             "create"->short(null)
-            "join"->intent.getStringExtra("digits")?.takeIf{it.matches(Regex("[0-9]{8}"))}?.let{short(it)}
+            "fixed"->intent.getStringExtra("digits")?.takeIf{it.matches(Regex("[0-9]{4}"))}?.let{short(null,it)}
+            "join"->intent.getStringExtra("digits")?.takeIf{it.matches(Regex("(?:[0-9]{4}|[0-9]{8})"))}?.let{short(it)}
         }
     }
     private fun pasteButton(field:EditText)=button("粘贴"){
@@ -58,21 +59,21 @@ class Lobby:Activity(){
         panel.addView(label("同映    /    双人影院",28,0xffffffff.toInt()))
         panel.addView(label("双方可从自己的片库选片，也可直接使用头显文件。",16))
         row().addView(button("创建房间",true){short(null)})
-        panel.addView(label("创建后会显示 8 位房间码，私发给朋友即可。房间码有效期 3 分钟。",16))
+        panel.addView(label("创建后会显示 4 位房间码，私发给朋友即可。房间码有效期 15 分钟。",16))
         panel.addView(label("加入朋友的房间",21,0xffffffff.toInt()))
         val input=EditText(this).apply{
-            hint="输入 8 位房间码或粘贴完整邀请";setSingleLine();textSize=16f
-            setHintTextColor(0xff98acbf.toInt());setTextColor(-1);inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            hint="输入 4 位房间码或粘贴完整邀请";setSingleLine();textSize=16f
+            setHintTextColor(0xff98acbf.toInt());setTextColor(-1);inputType=android.text.InputType.TYPE_CLASS_TEXT
         }
         val line=row()
         line.addView(input,LinearLayout.LayoutParams(0,-2,1f));line.addView(pasteButton(input))
         line.addView(button("加入房间",true){
             val digits=input.text.toString().filterNot{it.isWhitespace()}
-            if(digits.matches(Regex("[0-9]{8}"))){short(digits);return@button}
+            if(digits.matches(Regex("(?:[0-9]{4}|[0-9]{8})"))){short(digits);return@button}
             if(input.text.toString().trim().startsWith("TY5R-")){status.text="这是给房主的应答，请在创建 WebRTC 房间的页面粘贴";return@button}
             if(input.text.toString().trim().startsWith("TY5-")){beginRtc(input.text.toString());return@button}
             val info=runCatching{Invite.parse(input.text.toString())}.getOrNull()
-            if(info==null)status.text="请输入 8 位数字，或粘贴房主的完整邀请" else connect(Room(applicationContext),info)
+            if(info==null)status.text="请输入 4 位数字，或粘贴房主的完整邀请" else connect(Room(applicationContext),info)
         })
         status=label("房间码通过 Cloudflare 交换加密连接信息，影音由双方直连传输。",16,0xff90e5d4.toInt())
         panel.addView(status)
@@ -87,7 +88,7 @@ class Lobby:Activity(){
         options.addView(button("局域网 / IPv6 建房"){connect(Room(applicationContext,true),null)})
         options.addView(button("手动 WebRTC 建房"){beginRtc(null)})
     }
-    private fun short(input:String?){
+    private fun short(input:String?,fixed:String?=null){
         val r=Room(applicationContext,input==null)
         pending=r
         panel.removeAllViews()
@@ -96,15 +97,15 @@ class Lobby:Activity(){
         panel.addView(code)
         status=label(if(r.host)"正在创建房间…" else "正在查找房间并尝试直连…")
         panel.addView(status)
-        row().apply{addView(button("复制房间码"){val digits=code.text.toString().replace(" ","");if(digits.length==8)getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("番映",digits))});addView(button("取消"){pending=null;r.close();finish()})}
+        row().apply{addView(button("复制房间码"){val digits=code.text.toString().replace(" ","");if(digits.length==4 || digits.length==8)getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("番映",digits))});addView(button("取消"){pending=null;r.close();finish()})}
         thread{
             try{
-                val broker=ShortRoom(input?:ShortRoom.generate())
+                val broker=ShortRoom(input?:fixed?:ShortRoom.generate())
                 val reply=if(r.host)broker.host(r){digits->
                     runOnUiThread{
                         if(pending===r && !isDestroyed){
                             code.text=digits.chunked(4).joinToString(" ")
-                            status.text="等待朋友加入。请在 3 分钟内把这 8 位数字私发给朋友，双方保持同映打开。"
+                            status.text="等待朋友加入。请在 15 分钟内把这 4 位数字私发给朋友，双方保持番映打开。"
                         }
                     }
                 }else{broker.join(r);null}
@@ -112,7 +113,20 @@ class Lobby:Activity(){
                     if(pending===r && !isDestroyed){
                         code.text=""
                         status.text="已找到朋友，正在尝试直连…"
-                        finishRtc(r,reply)
+                        if(reply!=null){
+                            status.text="有人申请加入，核对码 "+broker.checkDigits+"。请向朋友核对，一致后再允许加入。"
+                            val accept=row()
+                            accept.addView(button("允许加入",true){
+                                if(pending===r && !r.closed){
+                                    accept.visibility=View.GONE
+                                    status.text="正在尝试直连…"
+                                    finishRtc(r,reply)
+                                }
+                            })
+                        }else{
+                            if(input?.length==4)status.text="核对码 "+broker.checkDigits+"，请告诉房主并等待允许加入。"
+                            finishRtc(r,null)
+                        }
                     }
                 }
             }catch(e:Exception){

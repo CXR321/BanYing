@@ -99,3 +99,41 @@ function subtitles(roots,x,pick){
 module.exports.tracks=tracks
 module.exports.subtitles=subtitles
 module.exports.subScore=subScore
+const runTool=require('node:util').promisify(require('node:child_process').execFile)
+const pendingSubs=new Map()
+async function cachedSub(key,load){
+ if(pendingSubs.has(key))return pendingSubs.get(key)
+ if(pendingSubs.size>=24)pendingSubs.delete(pendingSubs.keys().next().value)
+ const task=load()
+ pendingSubs.set(key,task)
+ try{return await task}catch(e){pendingSubs.delete(key);throw e}
+}
+async function withEmbedded(roots,x,pick,player){
+ const result=subtitles(roots,x,pick)
+ if(!player||!allowed(roots,x.path)||!/[.]mkv$/i.test(x.path))return result
+ const tool=(name,args)=>runTool(path.join(player,'ffmpeg',name+'.exe'),['-v','error','-protocol_whitelist','file','-f','matroska','-i',x.path,...args],{windowsHide:true,timeout:18000,maxBuffer:2097152,encoding:'buffer'})
+ try{
+  const stat=fs.statSync(x.path),key=JSON.stringify([x.path,stat.size,stat.mtimeMs])
+  const tracks=await cachedSub(key,async()=>{
+   const {stdout}=await tool('ffprobe',['-select_streams','s','-show_entries','stream=index,codec_name:stream_tags=title,language:stream_disposition=default','-of','json'])
+   return JSON.parse(stdout).streams.flatMap(s=>{
+    const ext=({subrip:'srt',ass:'ass',ssa:'ass',webvtt:'vtt',mov_text:'srt'})[s.codec_name]
+    if(!ext||!Number.isInteger(s.index))return []
+    const lang=(s.tags?.title||s.tags?.language||'字幕').slice(0,72)
+    return [{name:'内挂 · '+lang+' #'+s.index+'.'+ext,id:fileId(x.path+'#embedded:'+s.index),ext,index:s.index,priority:100*(s.disposition?.default||0)+(/简体|chs|hans/i.test(lang)?10:/chi|zho|zh/i.test(s.tags?.language)?5:0)}]
+   }).sort((a,b)=>b.priority-a.priority)
+  })
+  result.files.unshift(...tracks.map(({id,name})=>({id,name})))
+  const t=pick==='auto'?(result.content?null:tracks[0]):tracks.find(t=>t.id===pick)
+  if(!t)return result
+  const content=await cachedSub(key+':'+t.index,async()=>{
+   const {stdout}=await tool('ffmpeg',['-map','0:'+t.index,'-f',t.ext==='vtt'?'webvtt':t.ext,'pipe:1'])
+   if(!stdout.length)throw Error('Empty subtitle')
+   return stdout.toString('base64')
+  })
+  if(!result.auto)result.auto=tracks[0].id
+  Object.assign(result,{name:t.name,content})
+ }catch(e){if(e.code!=='ENOENT')result.error='内挂字幕读取失败，请重试或选择外挂字幕'}
+ return result
+}
+module.exports.withEmbedded=withEmbedded

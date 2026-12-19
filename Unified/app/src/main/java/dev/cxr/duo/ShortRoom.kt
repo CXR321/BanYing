@@ -29,7 +29,7 @@ class ShortRoom(private val code:String){
                 }
             }).build()
         private val rng=SecureRandom()
-        fun generate()=rng.nextInt(100000000).toString().padStart(8,'0')
+        fun generate()=rng.nextInt(10000).toString().padStart(4,'0')
         private const val flags=Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
     }
     private fun ByteArray.hex()=joinToString(""){"%02x".format(it)}
@@ -62,17 +62,25 @@ class ShortRoom(private val code:String){
             }
         }
     }
+    var checkDigits=""
+        private set
+    private fun verifyPair(offer:String,answer:String){
+        val digest=MessageDigest.getInstance("SHA-256").digest((offer+"|"+answer).toByteArray())
+        checkDigits=((java.nio.ByteBuffer.wrap(digest).int and Int.MAX_VALUE)%10000).toString().padStart(4,'0')
+    }
     fun host(room:Room,show:(String)->Unit):String{
         val offer=room.prepareRtc()
         check(!room.closed)
         try{
             call("create",crypt("offer",offer,true))
             show(code)
+            val deadline=android.os.SystemClock.elapsedRealtime()+900_000L
             while(!room.closed){
+                if(android.os.SystemClock.elapsedRealtime()>=deadline)throw Failure("邀请已过期，请重新建房")
                 Thread.sleep(1800)
                 if(room.closed)break
-                val answer=call("poll")?:continue
-                return crypt("answer",answer,false)
+                val answer=try{call("poll")}catch(_:java.io.IOException){Thread.sleep(2000);continue}?:continue
+                return crypt("answer",answer,false).also{verifyPair(offer,it)}
             }
             error("cancelled")
         }finally{thread{runCatching{call("cancel")}}}
@@ -82,6 +90,7 @@ class ShortRoom(private val code:String){
         check(!room.closed)
         val answer=room.prepareRtc(offer)
         check(!room.closed)
+        verifyPair(offer,answer)
         call("answer",crypt("answer",answer,true))
     }
 }

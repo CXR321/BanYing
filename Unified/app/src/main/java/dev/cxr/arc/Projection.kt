@@ -18,14 +18,14 @@ internal fun Projection(transform:TransformComponent?,dmTransform:TransformCompo
     val radius=if(arc==0.0)0.0 else 3*tan(half)/(sin(arc)+tan(half)*(1-cos(arc)))
     val sag=(radius*(1-cos(arc))).toFloat()*scale
     val halfWidth=(if(arc==0.0)3*tan(half) else radius*arc).toFloat()*scale
-    val edgeDepth=depth-sag
+    val edgeDepth=(depth-sag).coerceAtLeast(.5f)
     val slope=halfWidth/(aspect*edgeDepth)
-    LaunchedEffect(transform,dmTransform,scale,depth,aspect,curve){
+    LaunchedEffect(transform,dmTransform,scale,depth,aspect,curve,settings){
         val xyz=Vector3(scale,scale*16f/(9f*aspect),scale)
         transform?.apply{setPosition(Vector3(0f,0f,-depth));setScaleVector(xyz)}
-        dmTransform?.apply{setPosition(Vector3(0f,0f,-depth+.006f));setScaleVector(xyz)}
+        dmTransform?.apply{setPosition(Vector3(0f,0f,-depth+maxOf(.006f,depth*.001f)));setScaleVector(xyz)}
         hit.components[TransformComponent::class.java]?.apply{
-            val z=depth+.1f
+            val z=if(settings)1.5f else depth+.1f
             val x=if(arc==0.0)halfWidth else (radius*sin(arc)).toFloat()*scale
             setPosition(Vector3(0f,0f,-z))
             setScaleVector(Vector3(2.06f*x*z/(edgeDepth*5.8f),2.06f*slope*z/3.6f,1f))
@@ -41,4 +41,15 @@ internal fun Projection(transform:TransformComponent?,dmTransform:TransformCompo
         tr.setScaleVector(Vector3(width/panelWidth))
         tr.setPosition(Vector3(0f,if(empty||browsing)0f else -drop,-z))
     }
+}
+
+internal fun safeCurve(requested:Int,zoom:Int,distance:Int):Int{
+    // Keep both edges ahead of the viewer even at maximum magnification.
+    val half=Math.toRadians(32.0)
+    for(i in requested.coerceIn(0,3) downTo 1){
+        val angle=half*listOf(0.0,.4,.72,1.0)[i]
+        val sag=3*tan(half)*(1-cos(angle))/(sin(angle)+tan(half)*(1-cos(angle)))
+        if(distance-zoom*sag>=100)return i
+    }
+    return 0
 }

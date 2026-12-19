@@ -23,8 +23,9 @@ private data class Choice(val id:String,val name:String,val uri:Uri?=null)
 private fun uid(s:String)=UUID.nameUUIDFromBytes(s.toByteArray()).toString()
 private fun remote(ctx:Context,id:String,pick:String):JSONObject{
     val link=Link.shared(ctx)
-    if(link.control==null || !id.matches(Regex("[a-f0-9-]{36}|[a-f0-9]{8}")))return JSONObject()
-    if(!JSONObject(String(link.request("/state",false))).optBoolean("subtitles"))return JSONObject()
+    if(!id.matches(Regex("[a-f0-9-]{36}|[a-f0-9]{8}")))return JSONObject()
+    for(i in 0 until 40){if(link.control!=null)break;Thread.sleep(100)}
+    if(link.control==null || !JSONObject(String(link.request("/state",false))).optBoolean("subtitles"))return JSONObject()
     require(pick=="auto" || pick.matches(Regex("[a-f0-9-]{36}")))
     return JSONObject(String(link.request("/subtitle?id=$id&pick=$pick",false)))
 }
@@ -91,6 +92,7 @@ private fun selected(ctx:Context,uri:Uri,pick:String):JSONObject{
         require(data.size<=MAX)
         result.put("name",chosen.name).put("content",Base64.encodeToString(data,Base64.NO_WRAP))
     }
+    if(name.endsWith(".mkv",true))runCatching{LocalMkv.add(ctx,uri,pick,result)}.onFailure{Log.w("BanSub","MKV subtitles",it)}
     return result
 }
 private fun decodeText(raw:ByteArray):String{
@@ -103,20 +105,47 @@ private fun decodeText(raw:ByteArray):String{
 }
 // Only the selected track goes to the other viewer, never the folder listing.
 fun attachSubtitle(ctx:Context,uri:Uri,dm:ByteArray?):ByteArray?=runCatching{
-    val sub=selected(ctx,uri,"auto")
+    val pick=ctx.getSharedPreferences("subtitle_choices",0).getString(uid(uri.toString()),"auto")?.takeUnless{it=="off"}?:"auto"
+    val sub=selected(ctx,uri,pick).takeIf{it.has("content") || pick=="auto"}?:selected(ctx,uri,"auto")
     if(!sub.has("content"))return dm
     val json=if(dm!=null)JSONObject(String(dm)) else JSONObject().put("rows",JSONArray()).put("font",40).put("opacity",90).put("duration",7000).put("bottom",20)
-    sub.remove("files")
-    sub.remove("auto")
-    if(sub.getString("name").substringAfterLast('.').lowercase() in listOf("ass","ssa")){
-        val lines=decodeText(Base64.decode(sub.getString("content"),Base64.DEFAULT)).lineSequence()
-            .dropWhile{!it.trim().equals("[Events]",true)}.drop(1).takeWhile{!it.trim().startsWith("[")}
-            .filter{it.startsWith("Format:")||it.startsWith("Dialogue:")}
-        val clean="[Script Info]\nScriptType: v4.00+\n[Events]\n"+lines.joinToString("\n")
-        sub.put("content",Base64.encodeToString(clean.toByteArray(),Base64.NO_WRAP))
-    }
-    json.put("externalSub",sub).toString().toByteArray().takeIf{it.size<=8388608}?:dm
+    packSharedTrack(json,sub)?:dm
 }.getOrNull()?:dm
+
+// Retain ASS resolution, styles and override tags. Do not share comments,
+// editor paths, attachments or the local list of subtitle files.
+internal fun packSharedTrack(json:JSONObject,sub:JSONObject):ByteArray?{
+    val name=sub.getString("name").substringAfterLast('/').substringAfterLast('\\')
+    val data=if(name.substringAfterLast('.').lowercase() in listOf("ass","ssa")){
+        var section=""
+        val script=decodeText(Base64.decode(sub.getString("content"),Base64.DEFAULT))
+            .lineSequence().map{it.trimStart()}.filter{line->
+                if(line.startsWith("["))section=line.trim().lowercase()
+                val field=line.substringBefore(':').trim().lowercase()
+                when(section){
+                    "[script info]"->field in setOf(section,"scripttype","playresx","playresy","layoutresx","layoutresy","wrapstyle","scaledborderandshadow","ycbcr matrix","kerning","timer","collisions")
+                    "[v4 styles]","[v4+ styles]","[v4++ styles]"->field in setOf(section,"format","style")
+                    "[events]"->field in setOf(section,"format","dialogue")
+                    else->false
+                }
+            }.joinToString("\n")
+        Base64.encodeToString(script.toByteArray(),Base64.NO_WRAP)
+    }else sub.getString("content")
+    val track=JSONObject().put("name",name).put("content",data)
+    json.put("externalSub",track)
+    val bytes=json.toString().toByteArray()
+    if(bytes.size<=8388608)return bytes
+    // Drop excess comments before dropping the subtitle.
+    val rows=json.getJSONArray("rows")
+    if(rows.length()>0){
+        val n=rows.length()/2
+        json.put("rows",JSONArray().apply{for(i in 0 until n)put(rows.get(i))})
+        val smaller=json.toString().toByteArray()
+        if(smaller.size<=8388608)return smaller
+        return json.put("rows",JSONArray()).toString().toByteArray().takeIf{it.size<=8388608}
+    }
+    return null
+}
 
 class Captions(private val ctx:Context){
     private val prefs=ctx.getSharedPreferences("subtitle_choices",0)

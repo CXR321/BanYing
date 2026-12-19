@@ -72,6 +72,7 @@ fun Cinema() {
     var ready by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
     var resumeOnCancel by remember { mutableStateOf(false) }
+    var spatial by remember { mutableStateOf<com.pico.spatial.core.container.SpatialViewContent?>(null) }
     val hit=remember { Entity() }
     val prefs=remember { host.getSharedPreferences("cinema",0) }
     var environment by remember { mutableIntStateOf(prefs.getInt("environment",0)) }
@@ -99,14 +100,16 @@ fun Cinema() {
     }
     val panelWidth=LocalPhysicalLengthConverter.current.dpToLength(900.dp,LengthUnit.Meters)
     val oldZoom=listOf(82,100,125)[prefs.getInt("size",1).coerceIn(0,2)]
-    var zoom by remember { mutableIntStateOf(prefs.getInt("zoom",oldZoom).coerceIn(45,200)) }
-    var distance by remember { mutableIntStateOf(prefs.getInt("distanceCm",300).coerceIn(160,800)) }
+    var zoom by remember { mutableIntStateOf(prefs.getInt("zoom",oldZoom).coerceIn(45,1000)) }
+    var distance by remember { mutableIntStateOf(prefs.getInt("distanceCm",300).coerceIn(160,5000)) }
     var tilt by remember { mutableIntStateOf(prefs.getInt("tiltDeg",0).coerceIn(-45,60)) }
     var screenDrag by remember { mutableStateOf(false) }
     LaunchedEffect(zoom,distance,tilt,screenDrag){
         if(!screenDrag)prefs.edit().putInt("zoom",zoom).putInt("distanceCm",distance).putInt("tiltDeg",tilt).apply()
     }
     var curve by remember { mutableIntStateOf(prefs.getInt("curve",1)) }
+    val actualCurve=dev.cxr.arc.safeCurve(curve,zoom,distance)
+    LaunchedEffect(curve){prefs.edit().putInt("curve",curve).apply()}
     var speed by remember { mutableFloatStateOf(1f) }
     var position by remember { mutableIntStateOf(0) }
     var duration by remember { mutableIntStateOf(0) }
@@ -290,8 +293,8 @@ fun Cinema() {
         Log.i("ArcCinema","recenter subscribed")
         onDispose { recenter.unregister(listener);centering?.cancel() }
     }
-    fun meshName()="64-"+curve+".obj"
-    LaunchedEffect(curve,film){
+    fun meshName()="64-"+actualCurve+".obj"
+    LaunchedEffect(actualCurve,film){
         val v=film ?: return@LaunchedEffect
         val key=meshName()
         if(key==applied)return@LaunchedEffect
@@ -309,11 +312,14 @@ fun Cinema() {
             status="银幕切换失败，保留原设置"
             return@LaunchedEffect
         }
-        prefs.edit().putInt("curve",curve).apply()
         Log.i("ArcCinema","curve=$curve")
     }
     LaunchedEffect(visible,remote){ remote?.enabled=visible }
-    dev.cxr.arc.Projection(transform,dmTransform,hit,remote,zoom,distance,aspect,curve,panelWidth,empty,browsing,settings,screenDrag)
+    dev.cxr.arc.Projection(transform,dmTransform,hit,remote,zoom,distance,aspect,actualCurve,panelWidth,empty,browsing,settings,screenDrag)
+    LaunchedEffect(hall,distance,zoom){
+        // Enlarge the 16 m backdrop with the screen, including its corners.
+        hall?.room?.components?.get(TransformComponent::class.java)?.setScaleVector(Vector3(maxOf(1f,(distance+zoom*3f)/1350f)))
+    }
     LaunchedEffect(hall,environment,current,playing,ready,generation){
         val h=hall ?: return@LaunchedEffect
         h.room.enabled=environment!=2
@@ -386,17 +392,17 @@ fun Cinema() {
                 val next=when(speed){1f->1.25f;1.25f->1.5f;1.5f->2f;2f->.75f;else->1f}
                 runCatching { mp.playbackParams=mp.playbackParams.setSpeed(next);if(!playing) mp.pause();speed=next }
             }
-            "larger" -> zoom=(zoom+5).coerceAtMost(200)
-            "smaller" -> zoom=(zoom-5).coerceAtLeast(45)
-            "near" -> distance=(distance-10).coerceAtLeast(160)
-            "far" -> distance=(distance+10).coerceAtMost(800)
+            "larger" -> zoom=(zoom+maxOf(5,zoom/25)).coerceAtMost(1000)
+            "smaller" -> zoom=(zoom-maxOf(5,zoom/25)).coerceAtLeast(45)
+            "near" -> distance=(distance-maxOf(10,distance/25)).coerceAtLeast(160)
+            "far" -> distance=(distance+maxOf(10,distance/25)).coerceAtMost(5000)
             "screenReset" -> {zoom=100;distance=300;tilt=0;rotateBy(0)}
             "tiltUp" -> tilt=(tilt+1).coerceAtMost(60)
             "tiltDown" -> tilt=(tilt-1).coerceAtLeast(-45)
             "screenDrag" -> screenDrag=true
             "screenRelease" -> screenDrag=false
-            else -> if(cmd.startsWith("zoom:")) zoom=cmd.substringAfter(':').toInt().coerceIn(45,200)
-                    else if(cmd.startsWith("depth:")) distance=cmd.substringAfter(':').toInt().coerceIn(160,800)
+            else -> if(cmd.startsWith("zoom:")) zoom=cmd.substringAfter(':').toInt().coerceIn(45,1000)
+                    else if(cmd.startsWith("depth:")) distance=cmd.substringAfter(':').toInt().coerceIn(160,5000)
                     else if(cmd.startsWith("tilt:")) tilt=cmd.substringAfter(':').toInt().coerceIn(-45,60)
                     else if(cmd.startsWith("curve")) curve=cmd.last().digitToInt()
         }
@@ -595,11 +601,32 @@ fun Cinema() {
             delay(1000)
         }
     }
-    SpatialView(modifier=Modifier.fillMaxSize().pointerInput(Unit){
+    val editScreen=settings && !browsing
+    val screenInput=if(editScreen)Modifier.fillMaxSize().pointerInput(spatial,root){
+        val scene=spatial?:return@pointerInput
+        val anchor=root?:return@pointerInput
+        val drag=dev.cxr.arc.ScreenDrag()
+        try{
+            detectSpatialPointerEvent(host,TargetEntity.any()){events->
+                for(e in events){
+                    val id=e.pointerId.value
+                    if(!e.pressed){
+                        if(drag.end(id))action("screenRelease")
+                    }else if(e.targetedEntity===hit || drag.owns(id)){
+                        val v=scene.convertPosition(Vector3(e.x,e.y,e.z),ViewCoordinateSpace.Local,scene.localSpatialCoordinateSpace)
+                        val p=anchor.convertPositionFrom(v,world)
+                        drag.move(id,p.x,p.y,zoom,distance)?.let{action(it)}
+                    }
+                }
+                false
+            }
+        }finally{if(drag.active)action("screenRelease")}
+    }else Modifier.fillMaxSize().pointerInput(Unit){
         detectSpatialTapGesture(host,TargetEntity.any()){
             if(it.targetEntity===hit) action("show")
         }
-    },attachments={
+    }
+    SpatialView(modifier=screenInput,attachments={
         AttachmentPanel("library") {
             androidx.compose.ui.viewinterop.AndroidView(
                 factory={side.web},modifier=Modifier.size(1000.dp,680.dp))
@@ -621,6 +648,7 @@ fun Cinema() {
                 zoom,distance,tilt,curve,speed,settings,playlist,autoplay,environment,current,trim,episodes.map{it.title},::select,{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->
+        spatial=scene
         val group=Entity()
         world.components[TransformComponent::class.java]=TransformComponent()
         scene.addEntity(world)

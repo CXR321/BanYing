@@ -168,7 +168,7 @@ const server=http.createServer(async(req,res)=>{
  if(!/^(?:[a-f0-9]{8}|[a-f0-9-]{36})$/.test(id))throw Error('Bad id')
  const matches=lib.filter(x=>x.id.startsWith(id))
  if(matches.length!==1)return res.end('{}')
- return res.end(JSON.stringify(folders.subtitles(cfg.libraries||cfg.library,matches[0],u.searchParams.get('pick')||'auto')))
+ return res.end(JSON.stringify(await folders.withEmbedded(cfg.libraries||cfg.library,matches[0],u.searchParams.get('pick')||'auto',root)))
  }
  if(p==='/danmaku'){
  const id=u.searchParams.get('id')

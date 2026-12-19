@@ -354,7 +354,7 @@ function playMedia(i){if(mediaBase!==generation)return note('影片已更换，�
 function pick(){mediaPath='';mediaParents=[];return browseMedia()}
 let captionFiles=[]
 async function captionMenu(){
- modal('外挂字幕','<p id="captionLoading">正在查找同目录字幕…</p>')
+ modal('字幕轨道','<p id="captionLoading">正在查找同目录字幕…</p>')
  try{
   for(let n=0;n<40;n++){
    const state=await api('captions')
@@ -363,8 +363,8 @@ async function captionMenu(){
    captionFiles=state.files||[]
    const mode=state.pick||'auto',selected=mode==='auto'?state.auto:mode
    const status=state.error||(state.visible===false?'已隐藏 · '+(state.name||'无字幕'):state.name?(mode==='auto'?'自动匹配 · ':'手动选择 · ')+state.name:'未匹配到字幕')
-   const hint=captionFiles.length?'可从同目录手动选择。选择会随这部影片保存。':state.name?'正在使用随影片传来的字幕。':'支持 ASS、SSA、SRT、VTT。电脑串流请更新互联服务。头显本地视频可在首页「头显」中授权字幕所在目录。'
-   modal('外挂字幕','<p style="overflow-wrap:anywhere">'+esc(status)+'</p><div class="actions">'+btn('自动匹配',"chooseCaption('auto')",'',mode==='auto'?'pill primary':'pill')+btn(state.visible===false?'显示字幕':'隐藏字幕',state.visible===false?"chooseCaption('show')":"chooseCaption('off')",'','pill')+btn('返回影院',"d.close();act('back')",'back','pill')+'</div><p>'+hint+'</p>'+(captionFiles.length?'<input id="subQuery" placeholder="搜索字幕文件名" oninput="filterCaptions()"><div class="scroll" id="subRows"></div>':''))
+   const hint=captionFiles.length?'可选择内挂或同目录字幕。选择会随这部影片保存。':state.name?'正在使用随影片传来的字幕。':'支持 ASS、SSA、SRT、VTT。电脑串流请更新互联服务。头显本地视频可在首页「头显」中授权字幕所在目录。'
+   modal('字幕轨道','<p style="overflow-wrap:anywhere">'+esc(status)+'</p><div class="actions">'+btn('自动匹配',"chooseCaption('auto')",'',mode==='auto'?'pill primary':'pill')+btn(state.visible===false?'显示字幕':'隐藏字幕',state.visible===false?"chooseCaption('show')":"chooseCaption('off')",'','pill')+btn('返回影院',"d.close();act('back')",'back','pill')+'</div><p>'+hint+'</p>'+(captionFiles.length?'<input id="subQuery" placeholder="搜索字幕文件名" oninput="filterCaptions()"><div class="scroll" id="subRows"></div>':''))
    if($('subRows')){
     for(const s of captionFiles){s.selected=s.id===selected;s.auto=s.id===state.auto}
     filterCaptions()
@@ -425,8 +425,22 @@ function disconnected(){d.close();modal('放映室连接已结束','<p>朋友已
 function projected(id){generation=id;hasFilm=true;busySharing=false;d.close();draw();note('已投到放映室')}
 function sharing(on){busySharing=on;draw();if(!on)note('无法读取影片，请检查片源或重新选片')}
 function leaveRoom(){modal('离开放映室？','<p>双方的连接将结束。</p>'+btn('留在房间','d.close()','','btn primary')+btn('确认离开',"act('leave')"))}
-function rooms(){modal('双人放映室','<p>先连接，再一起选片。放映中随时可以换片，无需重新邀请。</p>'+item('创建房间','生成 8 位房间码','createRoom()','plus')+item('加入朋友的房间','无需电脑或本地影片','join()','friends')+btn('其他连接方式','advanced()','','ghost'))}
+function rooms(){
+ const pin=localStorage.fixedRoom||''
+ modal('双人放映室','<p>邀请有效 15 分钟，连接后可自由换片。</p>'+item('创建房间','生成随机 4 位房间码','createRoom()','plus')+item('加入朋友的房间','输入房间码或用键盘语音输入','join()','friends')+item('固定房间'+(/^\d{4}$/.test(pin)?' · '+pin:''),'双方约定同一个号码，随时建房或加入','fixedRoom()','friends')+btn('其他连接方式','advanced()','','ghost'))
+}
 function createRoom(){act('create')}
+function fixedRoom(){
+ modal('固定房间','<p>在这台头显记住 4 位号码。房主先建房，另一人再加入。号码不独占，每次请核对对方身份。</p><input id="digits" type="text" inputmode="text" maxlength="24" placeholder="输入约定的 4 位数字">'+btn('保存并建房','useFixed(1)','plus','btn primary')+btn('保存并加入','useFixed(0)','friends')+btn('忘记号码','forgetRoom()'))
+ $('digits').value=localStorage.fixedRoom||''
+}
+function forgetRoom(){localStorage.removeItem('fixedRoom');rooms()}
+function useFixed(hosting){
+ const code=voiceDigits($('digits').value)
+ if(!/^\d{4}$/.test(code))return note('请输入 4 位数字')
+ localStorage.fixedRoom=code
+ act(hosting?'fixed':'join',{code})
+}
 function advanced(){act('advanced')}
 let voiceId=''
 function stopVoice(){
@@ -436,16 +450,16 @@ function stopVoice(){
 }
 function voiceDigits(value){
  const alias={'零':0,'〇':0,'洞':0,'一':1,'幺':1,'么':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'拐':7,'八':8,'九':9,'勾':9}
- return Array.from(value.normalize('NFKC'),c=>alias[c]??c).join('').replace(/[\s,，、。.-]/g,'')
+ return Array.from(value.normalize('NFKC').trim().replace(/^(?:房间码|房间号)(?:是|为)?/,''),c=>alias[c]??c).join('').replace(/[\s,，、。.-]/g,'')
 }
 function roomSpeech(id,text){
  if(!id||voiceId!==id||!d.open||!$('speechTip'))return
  voiceId='';$('voiceBtn').textContent='重新说'
  const v=voiceDigits(text)
- if(/^[0-9]{8}$/.test(v)){
-   $('digits').value=v.slice(0,4)+' '+v.slice(4)
+ if(/^(?:[0-9]{4}|[0-9]{8})$/.test(v)){
+   $('digits').value=v
    $('speechTip').textContent='请核对号码，确认后点「加入房间」'
- }else $('speechTip').textContent='没有识别到完整的 8 位数字，请重试或手动输入'
+ }else $('speechTip').textContent='没有识别到完整的 4 位数字，请重试或手动输入'
 }
 function speakCode(){
  if(voiceId){stopVoice();$('voiceBtn').textContent='语音输入';$('speechTip').textContent='已取消';return}
@@ -457,10 +471,10 @@ function speakCode(){
  setTimeout(()=>roomSpeech(code,''),16000)
 }
 function join(){
- modal('加入房间','<p id="speechTip">逐位读出朋友发来的 8 位数字，或手动输入</p><div class="row"><input style="flex:1;min-width:0" id="digits" inputmode="numeric" maxlength="9" placeholder="输入房间码"><button id="voiceBtn" class="pill" onclick="speakCode()">语音输入</button></div>'+btn('加入房间','submitCode()','friends','btn primary')+btn('使用完整邀请','advanced()'))
+ modal('加入房间','<p id="speechTip">输入 4 位房间码，也可点系统键盘的麦克风逐位读出</p><div class="row"><input style="flex:1;min-width:0" id="digits" type="text" inputmode="text" maxlength="24" placeholder="输入房间码"><button id="voiceBtn" class="pill" onclick="speakCode()">语音输入</button></div>'+btn('加入房间','submitCode()','friends','btn primary')+btn('使用完整邀请','advanced()'))
  $('digits').onfocus=()=>{if(voiceId)speakCode()}
  $('digits').onkeydown=e=>{if(e.key==='Enter')submitCode()}
 }
-function submitCode(){if(voiceId)return note('请先完成语音输入');let code=$('digits').value.replace(/\s/g,'');if(!/^\d{8}$/.test(code))return note('请输入 8 位数字');act('join',{code})}
+function submitCode(){if(voiceId)return note('请先完成语音输入');let code=voiceDigits($('digits').value);if(!/^(?:\d{4}|\d{8})$/.test(code))return note('请输入 4 位数字');act('join',{code})}
 if(cache.length){paired=true;group([])}else draw();refresh()
 </script></body></html>

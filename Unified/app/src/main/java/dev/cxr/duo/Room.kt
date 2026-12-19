@@ -23,7 +23,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         mic=false
         if(closed)return
         expiry.removeCallbacks(expire)
-        expiry.postDelayed(expire,180000)
+        expiry.postDelayed(expire,900000)
     }
     @Volatile var film:Film?=null
         private set

@@ -291,7 +291,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                                 "back"->fold?.invoke()
                                 "leave"->if(picking)(host as? dev.cxr.duo.platform.LaunchActivity)?.leaveRoom()
                                 "play"->if(uri!=null && (!picking || expected==base))show(uri,id,sec,arg("title"),arg("queue"))
-                                "create","join","advanced"->if(!spatial)lobby(cmd,code)
+                                "create","fixed","join","advanced"->if(!spatial)lobby(cmd,code)
                             }
                         }.onFailure{Toast.makeText(this,"无法打开，请重试",Toast.LENGTH_SHORT).show()}
                     }

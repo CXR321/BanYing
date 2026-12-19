@@ -37,10 +37,12 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     down:String,up:String,command:String,act:(String)->Unit
 ){
     val send by rememberUpdatedState(act)
-    val fraction=(value-min).toFloat()/(max-min)
+    val linear=min<0
+    val fraction=if(linear)(value-min).toFloat()/(max-min) else kotlin.math.ln(value.toFloat()/min)/kotlin.math.ln(max.toFloat()/min)
     var held by remember {mutableStateOf(false)}
     fun change(x:Float,w:Int){
-        val n=min+((max-min)*(x/w).coerceIn(0f,1f)).roundToInt()
+        val f=(x/w).coerceIn(0f,1f)
+        val n=if(linear)min+((max-min)*f).roundToInt() else (min*Math.pow(max.toDouble()/min,f.toDouble())).roundToInt()
         send("$command:$n")
     }
     fun release(){held=false;send("screenRelease")}
@@ -192,12 +194,12 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
 @Composable internal fun ScreenSettings(zoom:Int,distance:Int,tilt:Int,curve:Int,environment:Int,trim:Int,friend:Boolean?,act:(String)->Unit){
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
         Label("银幕",mint,24)
-        Label("左↕ 距离　右↕ 大小　右← 降 / → 升　按摇杆完成",pale,16,Modifier.weight(1f).padding(start=18.dp))
+        Label("拖银幕：上推远，下拉近，右放大，左缩小 · 摇杆按下完成",pale,16,Modifier.weight(1f).padding(start=18.dp))
         Pill("恢复默认"){act("screenReset")}
         Pill("完成",true){act("settings")}
     }
-    ScreenSlider("大小","$zoom%",zoom,45,200,"缩小","放大","smaller","larger","zoom",act)
-    ScreenSlider("距离","%.2f 米".format(distance/100f),distance,160,800,"拉近","拉远","near","far","depth",act)
+    ScreenSlider("大小","$zoom%",zoom,45,1000,"缩小","放大","smaller","larger","zoom",act)
+    ScreenSlider("距离","%.2f 米".format(distance/100f),distance,160,5000,"拉近","拉远","near","far","depth",act)
     ScreenSlider("俯仰","$tilt°",tilt,-45,60,"向下","向上","tiltDown","tiltUp","tilt",act)
     Row(verticalAlignment=Alignment.CenterVertically){
         Label("曲率  ")
