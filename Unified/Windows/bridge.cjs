@@ -14,28 +14,38 @@ function sources(x,lookup){
  }
  return out
 }
-let writing=false,retryAfter=0,dbStatus=''
+let lastStreamRead=0,writing=false,retryAfter=0,dbStatus=''
+const player=require('./player.cjs')
 async function writeHistory(){
- if(writing||loading||Date.now()<retryAfter)return
- if(!JSON.parse(read('work/config.json')).writeback)return
- const queue=history.pending()
- if(!Object.keys(queue).length)return
- try{
- const fd=fs.openSync(path.join(cache,'dandanplay.litedb'),'r+')
- fs.closeSync(fd)
- }catch{dbStatus='弹弹play 退出后写入进度';return}
+ if(!cfg.writeback||!root||writing||loading||active||pending.size||Date.now()<retryAfter)return
+ const all=history.pending(), queue={}
+ for(const x of lib){
+  const r=all[x.id]
+  if(!r||x.plain||!x.eid||r.at<(cfg.writebackSince||0)||r.at<=x.played||r.sec<30)continue
+  if(x.pos>=.9&&r.sec/r.total<.9||x.duration>0&&Math.abs(x.duration-r.total)>Math.max(5,x.duration*.02))continue
+  queue[x.id]=r
+ }
+ const last=Math.max(...Object.values(queue).map(r=>r.at))
+ if(!Number.isFinite(last)){if(dbStatus)dbStatus='';return}
+ if(Date.now()-Math.max(last,history.version,lastStreamRead)<120000)return
  writing=true
  try{
+ let restart=false
+ try{fs.closeSync(fs.openSync(path.join(cache,'dandanplay.litedb'),'r+'))}
+ catch{
+  if(!cfg.idleRestart||!await player.idle(root)){dbStatus='等待弹弹play 空闲';retryAfter=Date.now()+60000;return}
+  restart=true
+ }
+ if(active||pending.size||Date.now()-Math.max(lastStreamRead,history.version)<120000||Object.entries(queue).some(([id,r])=>history.pending()[id]?.at!==r.at))return
  fs.writeFileSync('work/write-queue.json',JSON.stringify(queue))
- const {stdout}=await run(ps,['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File','writeback.ps1'],{windowsHide:true})
- const result=JSON.parse(stdout)
+ const {stdout}=await run(ps,['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File','writeback.ps1',...(restart?['-IdleRestart']:[])],{windowsHide:true})
+ const result=JSON.parse(stdout.replace(/^\uFEFF/,''))
  history.acknowledge(queue,result)
- if(Object.keys(result).length<Object.keys(queue).length){
- dbStatus='部分进度等待匹配';retryAfter=Date.now()+60000
- }else dbStatus='观看记录已同步'
- }catch(e){
- dbStatus='进度等待重试';retryAfter=Date.now()+15000
- console.error('writeback',e.message)
+ setTimeout(refresh,4000)
+ dbStatus=Object.keys(result).length===Object.keys(queue).length?'观看记录已同步':'部分进度等待匹配'
+ retryAfter=Date.now()+(restart?600000:60000)
+ }catch{
+ dbStatus='进度待同步，等待弹弹play 空闲';retryAfter=Date.now()+120000
  }finally{writing=false}
 }
 async function refresh(){
@@ -63,13 +73,13 @@ async function refresh(){
  }catch(e){console.error(e.message);info='同步失败，请检查弹弹play 目录'}finally{loading=false}
 }
 const pending=new Map()
-async function comments(x){
+async function comments(x,force=false){
  if(pending.has(x.id))return pending.get(x.id)
  const task=(async()=>{
- const src=x.src.filter(s=>fs.existsSync(s.file))
+ const src=await player.fetchSources(root,x,force)
  if(!src.length)return null
  const base='work/dm-'+x.id
- const stamp=JSON.stringify([src,...[...src.map(s=>s.file),'comments.ps1',...['FilterSettings','CommentAppearanceSettings'].map(n=>path.join(root,'Config',n+'.xml'))].map(f=>fs.statSync(f).mtimeMs)])
+ const stamp=JSON.stringify([cfg.smartFilter!==false,src,...[...src.map(s=>s.file),'comments.ps1',...['FilterSettings','CommentAppearanceSettings'].map(n=>path.join(root,'Config',n+'.xml'))].map(f=>fs.statSync(f).mtimeMs)])
  if(!fs.existsSync(base+'.json')||!fs.existsSync(base+'.stamp')||read(base+'.stamp')!==stamp){
  fs.writeFileSync(base+'.in',JSON.stringify(src))
  await run(ps,['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File','comments.ps1',base+'.in',base+'.tmp'],{windowsHide:true,timeout:24000})
@@ -117,7 +127,7 @@ async function pump(){
  j.note='同步弹幕'
  try{
  if(j.mode==='refresh'||!x.src.length)await refresh()
- const dm=await comments(lib.find(item=>item.id===x.id)||x)
+ const dm=await comments(lib.find(item=>item.id===x.id)||x,j.mode==='refresh')
  if(dm){
  if(j.cancel||!online)throw Error()
  await upload(j,dm.file,x.id.slice(0,8)+'.dm.json')
@@ -128,6 +138,7 @@ async function pump(){
  finally{j.done=true;active=null;pump()}
 }
 async function readBlock({id,offset}){
+ lastStreamRead=Date.now()
  const x=lib.find(v=>v.id===id)
  if(!x||!folders.allowed(cfg.libraries||cfg.library,x.path)||!Number.isSafeInteger(offset)||offset<0||offset>=x.size)return Buffer.alloc(0)
  const file=await fs.promises.open(x.path,'r')
@@ -158,9 +169,9 @@ const server=http.createServer(async(req,res)=>{
  const id=u.searchParams.get('id')
  if(!/^[a-f0-9]{8}$/.test(id))throw Error()
  if(lib.some(x=>x.plain&&x.id.startsWith(id)))return res.end('{}')
- if(u.searchParams.get('force')==='1'||!lib.find(x=>x.id.startsWith(id))?.src.length)await refresh()
+ if(!lib.some(x=>x.id.startsWith(id)))await refresh()
  const matches=lib.filter(x=>x.id.startsWith(id))
- const dm=matches.length===1&&await comments(matches[0])
+ const dm=matches.length===1&&await comments(matches[0],u.searchParams.get('force')==='1')
  return res.end(dm?fs.readFileSync(dm.file):'{}')
  }
  if(p==='/list')return res.end(JSON.stringify(lib.map(history.merge)))
@@ -181,9 +192,8 @@ const server=http.createServer(async(req,res)=>{
  }catch(e){console.error(e.message);res.writeHead(500).end()}
 })
 server.listen(port,'127.0.0.1',async()=>{
- await writeHistory()
- setInterval(writeHistory,5000)
  await refresh()
+ setInterval(writeHistory,15000)
  upload=require('./link.cjs')(token,port,(ok,m)=>{
  online=ok
  if(m?.progress)history.ingest(m.progress,lib)

@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 using Microsoft.Win32;
 using System.Collections.Generic;
 [assembly:AssemblyTitle("番映互联")]
-[assembly:AssemblyVersion("3.7.1.0")]
+[assembly:AssemblyVersion("3.8.2.0")]
 class Wizard:Form {
  static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BanYingConnect");
  static string work=Path.Combine(root,"work"), installed=Path.Combine(root,"BanYing.exe"), exe=Application.ExecutablePath;
@@ -49,7 +49,7 @@ class Wizard:Form {
   if(MessageBox.Show("停止后台互联并移除自动启动和配对？不会改动弹弹play和视频文件。","卸载番映互联",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
   Stop();using(var k=Registry.CurrentUser.CreateSubKey(runKey)){k.DeleteValue("BanYingConnect",false);}
   Registry.CurrentUser.DeleteSubKeyTree(appKey,false);
-  foreach(var name in new[]{"peer.json","peer.tmp","config.json","pid","history.json","library.json","snapshot.litedb","snapshot-log.litedb","library.tmp"})File.Delete(Path.Combine(work,name));
+  foreach(var name in new[]{"peer.json","peer.tmp","config.json","pid","history.json","written.json","write-queue.json","library.json","snapshot.litedb","snapshot-log.litedb","library.tmp"})File.Delete(Path.Combine(work,name));
   foreach(var f in Directory.GetFiles(work,"dm-*"))if(System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f),@"^dm-[0-9a-f-]{36}\.(json|stamp|tmp|in)$"))File.Delete(f);
   using(var z=new ZipArchive(Assembly.GetExecutingAssembly().GetManifestResourceStream("payload")))foreach(var e in z.Entries)File.Delete(Path.Combine(root,e.Name));
   MessageBox.Show("已移除服务。关闭后可删除 %LOCALAPPDATA%\\BanYingConnect 中剩余的安装程序。");
@@ -64,7 +64,7 @@ class Wizard:Form {
  }
  TextBox player=new TextBox(),ip=new TextBox();
  ListBox roots=new ListBox();
- Label status=new Label();Button apply=new Button();CheckBox auto=new CheckBox();
+ Label status=new Label();Button apply=new Button();CheckBox auto=new CheckBox(),sync=new CheckBox();
  bool busy;
  T Add<T>(T c,string text,int x,int y,int w,int h) where T:Control{
   c.Text=text;c.SetBounds(x,y,w,h);Controls.Add(c);return c;
@@ -88,8 +88,9 @@ class Wizard:Form {
   Add(new Button(),"移除",472,258,84,34).Click+=(s,e)=>{if(roots.SelectedIndex>=0)roots.Items.RemoveAt(roots.SelectedIndex);};
   Add(new Label(),"头显 IPv4 地址（选填，留空自动发现）",26,322,530,25);
   Add(ip,"",26,350,260,30);
-  Add(auto,"登录 Windows 后自动启动",26,392,500,32).Checked=true;
-  Add(status,"仅为当前用户安装。只读访问片库，不改写弹弹play 播放记录。",26,437,535,50);
+  Add(auto,"登录 Windows 后自动启动",26,385,500,28).Checked=true;
+  Add(sync,"同步新观看记录（允许空闲时重启弹弹play，需已启用远程访问）",26,415,538,28);
+  Add(status,"只为当前用户安装。未勾选同步时只读访问弹弹play。",26,448,535,42);
   Add(apply,"安装并连接",355,496,200,46).Click+=async(s,e)=>await Install();
   apply.BackColor=Color.FromArgb(255,191,206);apply.FlatStyle=FlatStyle.Flat;
   FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};
@@ -116,7 +117,7 @@ class Wizard:Form {
    }
    if(paths.Count==0)throw new Exception("请选择要同步的视频目录。");
    if(address!=""&&!System.Text.RegularExpressions.Regex.IsMatch(address,@"^\d{1,3}(\.\d{1,3}){3}$"))throw new Exception("请填写局域网 IPv4 地址或留空。");
-   var cfg=json.Serialize(new{player=dir==""?"":Path.GetFullPath(dir),library=paths[0],libraries=paths.ToArray(),writeback=false});
+   var cfg=json.Serialize(new{player=dir==""?"":Path.GetFullPath(dir),library=paths[0],libraries=paths.ToArray(),writeback=sync.Checked && dir!="",idleRestart=sync.Checked,writebackSince=(long)(DateTime.UtcNow-new DateTime(1970,1,1)).TotalMilliseconds});
    busy=true;apply.Enabled=false;status.Text="正在准备运行环境…";
    restart=Worker()!=null;
    Stop();
@@ -137,7 +138,7 @@ class Wizard:Form {
     if(auto.Checked)k.SetValue("BanYingConnect",Quote(installed)+" /run");else k.DeleteValue("BanYingConnect",false);
    }
    using(var k=Registry.CurrentUser.CreateSubKey(appKey)){
-    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.7.1");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
+    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.8.2");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
    }
    await Task.Run(()=>Start());
    restart=false;busy=false;
