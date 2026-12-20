@@ -55,16 +55,38 @@ internal class StyledAss(bytes:ByteArray){
             if(!b.isRecycled && keep?.images?.none{it.bitmap===b}!=false)b.recycle()
         }
     }
+    // Merge overlapping glyphs once per changed ASS frame in overlay coordinates.
+    private val masks=ArrayList<android.graphics.Rect>()
+    private var used=0
+    private fun rebuildMasks(){
+        used=0
+        frame?.images?.forEach { im->
+            if(im.y>=260 || im.y+im.h<=0 || im.w<=0 || im.h<=0 || im.bitmap==null || (im.color and 255)==255)return@forEach
+            val l=im.x-14;val t=im.y-8;val r=im.x+im.w+14;val b=im.y+im.h+8
+            for(i in 0 until used){
+                val a=masks[i]
+                if(a.intersects(l,t,r,b) && kotlin.math.abs(a.centerY()-(t+b)/2)<22){
+                    a.union(l,t,r,b);return@forEach
+                }
+            }
+            if(used==masks.size)masks.add(android.graphics.Rect())
+            masks[used++].set(l,t,r,b)
+        }
+    }
+    fun maskTop(canvas:Canvas,ms:Int){
+        prepare(ms)
+        for(i in 0 until used)canvas.clipOutRect(masks[i])
+    }
     fun prepare(ms:Int):Boolean{
         val key=event(ms)
         if(rendered==key)return occupiesTop()
         rendered=key
         val next=renderer.renderFrame(ms.toLong(),AssTexType.BITMAP_ALPHA)
-        if(next==null || next.changed!=0 || frame==null){discard(frame,next);frame=next}
+        if(next==null || next.changed!=0 || frame==null){discard(frame,next);frame=next;rebuildMasks()}
         else discard(next,frame)
         return occupiesTop()
     }
-    private fun occupiesTop()=frame?.images?.any{it.y<240 && it.y+it.h>0 && it.w>0}==true
+    private fun occupiesTop()=used>0
     fun draw(canvas:Canvas,ms:Int){
         prepare(ms)
         frame?.images?.forEach{image->

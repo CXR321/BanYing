@@ -34,7 +34,10 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
 @Composable fun Deck(title:String,subOn:Boolean, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
     zoom:Int,distance:Int,tilt:Int,trim:Int, curve:Int, headSeconds:Int, showFriend:Boolean, mic:Boolean, settings:Boolean, canPick:Boolean,environment:Int,dmOn:Boolean,hasDm:Boolean,retry:Boolean,
     act:(String)->Unit, seek:(Float)->Unit){
-    var drag by remember { mutableStateOf<Float?>(null) }
+    var more by remember(visible,settings,title){ mutableStateOf(false) }
+    var confirm by remember(more){mutableStateOf(false)}
+    val submit by rememberUpdatedState(seek)
+    var drag by remember(duration) { mutableStateOf<Float?>(null) }
     val frac=(drag ?: (position.toFloat()/duration.coerceAtLeast(1))).coerceIn(0f,1f)
     Box(Modifier.size(900.dp,346.dp),contentAlignment=Alignment.TopCenter){
         if(!visible) return@Box
@@ -46,22 +49,21 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 dev.cxr.arc.ScreenSettings(zoom,distance,tilt,curve,environment,trim,showFriend,act)
                 return@Column
             }
-            Row(verticalAlignment=Alignment.CenterVertically){
-                Label("一起看",mint,20)
-                Label(message.ifBlank { title },pale,20,Modifier.weight(1f).padding(horizontal=18.dp))
-                Label(if(headSeconds>0)"头向指示 · ${headSeconds}s" else "指示银幕 · 手柄按住侧握键 / 眼手长捏",Color(0xffaebecf),16)
-                Pill(if(subOn)"字幕 开" else "字幕 关",subOn){act("subToggle")}
-                Pill("选字幕"){act("subtitles")}
-                Pill(if(headSeconds>0)"结束" else "头向指示 8s",headSeconds>0){act("point")}
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Label("一起看",mint,19)
+                Label(message.ifBlank { title },pale,19,Modifier.weight(1f).padding(horizontal=14.dp))
+                Pill(if(mic)"关麦" else "开麦",mic){act("mic")}
+                if(canPick)Pill("选片"){act("list")}
+                Pill("收起"){act("hide")}
             }
             Row(verticalAlignment=Alignment.CenterVertically){
                 Label(time((frac*duration).toInt()),mint,18)
                 Canvas(Modifier.weight(1f).padding(horizontal=16.dp).height(48.dp)
-                    .pointerInput(duration) { detectTapGestures { seek((it.x/size.width).coerceIn(0f,1f)) } }
+                    .pointerInput(duration) { detectTapGestures { if(duration>0)submit((it.x/size.width).coerceIn(0f,1f)) } }
                     .pointerInput(duration) {
                         detectDragGestures(onDragStart={ act("drag");drag=(it.x/size.width).coerceIn(0f,1f) },
                             onDragCancel={drag=null;act("release")},
-                            onDragEnd={drag?.let(seek);drag=null;act("release")}){change,_ ->
+                            onDragEnd={if(duration>0)drag?.let(submit);drag=null;act("release")}){change,_ ->
                             change.consume();drag=(change.position.x/size.width).coerceIn(0f,1f)
                         }
                     }){
@@ -73,7 +75,9 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 Label(time(duration),pale,18)
             }
             Row(verticalAlignment=Alignment.CenterVertically){
-                Pill("离开放映室"){act("exit")}
+                Pill("银幕"){act("settings")}
+                Pill("2 秒居中"){act("timer")}
+                Spacer(Modifier.weight(1f))
                 Pill("−10 秒"){act("back")}
                 Box(Modifier.padding(horizontal=8.dp).size(58.dp).clip(RoundedCornerShape(50))
                     .background(mint).clickable{act("play")},contentAlignment=Alignment.Center){
@@ -84,13 +88,20 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                     }
                 }
                 Pill("+10 秒"){act("forward")}
-                Pill(if(mic)"关麦" else "开麦",mic){act("mic")}
-                Pill("居中"){act("center")}
-                if(canPick)Pill("番映"){act("list")}
-                if(hasDm)Pill("弹",dmOn){act("dm")}
-                if(retry)Pill("重试"){act("retry")}
-                Pill("银幕",settings){act("settings")}
-                Pill("收起"){act("hide")}
+                Spacer(Modifier.weight(1f))
+                Pill(if(headSeconds>0)"停止指示" else "指示 8s",headSeconds>0){act("point")}
+                Pill("更多",more){more=!more;act("tools")}
+            }
+            if(more){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    if(hasDm)Pill(if(dmOn)"弹幕开" else "弹幕关",dmOn){act("dm")}
+                    Pill(if(subOn)"字幕开" else "字幕关",subOn){act("subToggle")}
+                    Pill("选字幕"){act("subtitles")}
+                    if(retry)Pill("重试"){act("retry")}
+                    Spacer(Modifier.weight(1f))
+                    Pill("暂离"){act("away")}
+                    Pill(if(confirm)"确认断开" else "离开房间",confirm){if(confirm)act("exit") else {confirm=true;act("tools")}}
+                }
             }
         }
     }

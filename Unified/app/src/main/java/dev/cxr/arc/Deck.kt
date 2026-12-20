@@ -71,7 +71,10 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     zoom:Int, distance:Int, tilt:Int, curve:Int, speed:Float, settings:Boolean, playlist:Boolean, autoplay:Boolean, environment:Int,current:Int,trim:Int,
     titles:List<String>, select:(Int)->Unit,act:(String)->Unit, seek:(Float)->Unit){
     var browse by remember(current,playlist){ mutableIntStateOf(current) }
-    var drag by remember { mutableStateOf<Float?>(null) }
+    var more by remember(visible,settings,playlist){ mutableStateOf(false) }
+
+    val submit by rememberUpdatedState(seek)
+    var drag by remember(duration) { mutableStateOf<Float?>(null) }
     val frac=(drag ?: (position.toFloat()/duration.coerceAtLeast(1))).coerceIn(0f,1f)
     Box(Modifier.size(900.dp,346.dp),contentAlignment=Alignment.TopCenter){
         if(!visible) return@Box
@@ -84,25 +87,21 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 ScreenSettings(zoom,distance,tilt,curve,environment,trim,null,act)
                 return@Column
             }
-            Row(verticalAlignment=Alignment.CenterVertically){
-                Label(if(environment==2)"番映" else "暮色湖畔",mint,20)
-                Label(message.ifBlank { dmLabel.ifBlank { title } },pale,20,Modifier.weight(1f).padding(horizontal=18.dp))
-                if(hasDm){
-                    Pill(if(dmOn)"弹幕 开" else "弹幕 关",dmOn){act("dm")}
-                    Pill("更新弹幕"){act("dmSync")}
-                }
-                Pill(if(subOn)"字幕 开" else "字幕 关",subOn){act("subToggle")}
-                Pill("选字幕"){act("subtitles")}
-                Pill("番映"){act("library")}
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Label("番映",mint,19)
+                Label(message.ifBlank { dmLabel.ifBlank { title } },pale,19,Modifier.weight(1f).padding(horizontal=14.dp))
+                if(titles.size>1)Pill("选集",playlist){act("list")}
+                Pill("选片"){act("library")}
+                Pill("收起"){act("hide")}
             }
             Row(verticalAlignment=Alignment.CenterVertically){
                 Label(time((frac*duration).toInt()),mint,18)
                 Canvas(Modifier.weight(1f).padding(horizontal=16.dp).height(48.dp)
-                    .pointerInput(duration) { detectTapGestures { seek((it.x/size.width).coerceIn(0f,1f)) } }
+                    .pointerInput(duration) { detectTapGestures { if(duration>0)submit((it.x/size.width).coerceIn(0f,1f)) } }
                     .pointerInput(duration) {
                         detectDragGestures(onDragStart={ act("drag");drag=(it.x/size.width).coerceIn(0f,1f) },
                             onDragCancel={drag=null;act("release")},
-                            onDragEnd={drag?.let(seek);drag=null;act("release")}){change,_ ->
+                            onDragEnd={if(duration>0)drag?.let(submit);drag=null;act("release")}){change,_ ->
                             change.consume();drag=(change.position.x/size.width).coerceIn(0f,1f)
                         }
                     }){
@@ -114,7 +113,9 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 Label(time(duration),pale,18)
             }
             Row(verticalAlignment=Alignment.CenterVertically){
-                Pill("退出"){act("exit")}
+                Pill("银幕"){act("settings")}
+                Pill("2 秒居中"){act("timer")}
+                Spacer(Modifier.weight(1f))
                 Pill("−10 秒"){act("back")}
                 Box(Modifier.padding(horizontal=8.dp).size(58.dp).clip(RoundedCornerShape(50))
                     .background(mint).clickable{act("play")},contentAlignment=Alignment.Center){
@@ -125,11 +126,19 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                     }
                 }
                 Pill("+10 秒"){act("forward")}
+                Spacer(Modifier.weight(1f))
                 Pill("${speed}×"){act("speed")}
-                Pill("居中"){act("center")}
-                if(titles.size>1)Pill("选集",playlist){act("list")}
-                Pill("银幕",settings){act("settings")}
-                Pill("收起"){act("hide")}
+                Pill("更多",more){more=!more;act("tools")}
+            }
+            if(more && !playlist){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    if(hasDm)Pill(if(dmOn)"弹幕开" else "弹幕关",dmOn){act("dm")}
+                    Pill(if(subOn)"字幕开" else "字幕关",subOn){act("subToggle")}
+                    Pill("选字幕"){act("subtitles")}
+                    if(hasDm)Pill("更新弹幕"){act("dmSync")}
+                    Spacer(Modifier.weight(1f))
+                    Pill("退出影院"){act("exit")}
+                }
             }
             if(playlist){
                 Spacer(Modifier.height(10.dp))
@@ -194,12 +203,12 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
 @Composable internal fun ScreenSettings(zoom:Int,distance:Int,tilt:Int,curve:Int,environment:Int,trim:Int,friend:Boolean?,act:(String)->Unit){
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
         Label("银幕",mint,24)
-        Label("拖银幕：上推远，下拉近，右放大，左缩小 · 摇杆按下完成",pale,16,Modifier.weight(1f).padding(start=18.dp))
+        Label("拖动调大小和远近 · 松开 B / Y 对准正前方",pale,16,Modifier.weight(1f).padding(start=18.dp))
         Pill("恢复默认"){act("screenReset")}
         Pill("完成",true){act("settings")}
     }
-    ScreenSlider("大小","$zoom%",zoom,45,10000,"缩小","放大","smaller","larger","zoom",act)
-    ScreenSlider("距离","%.2f 米".format(distance/100f),distance,160,10000,"拉近","拉远","near","far","depth",act)
+    ScreenSlider("大小","$zoom%",zoom,45,15000,"缩小","放大","smaller","larger","zoom",act)
+    ScreenSlider("距离","%.2f 米".format(distance/100f),distance,160,20000,"拉近","拉远","near","far","depth",act)
     ScreenSlider("俯仰","$tilt°",tilt,-45,60,"向下","向上","tiltDown","tiltUp","tilt",act)
     Row(verticalAlignment=Alignment.CenterVertically){
         Label("曲率  ")
@@ -208,7 +217,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
     Spacer(Modifier.height(2.dp))
     Row(verticalAlignment=Alignment.CenterVertically){
-        Pill("3 秒居中"){act("timer")}
+        Pill("2 秒居中"){act("timer")}
         Pill("左转 1°"){act("left")}
         Pill("${trim}° 归零"){act("level")}
         Pill("右转 1°"){act("right")}

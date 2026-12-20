@@ -39,6 +39,8 @@ class Timeline(data:JSONObject){
         val active=java.util.PriorityQueue<Int>()
         val clean=Regex("""[\s\p{P}\p{Cf}]+""")
         val rows=data.getJSONArray("rows")
+        var left=0
+        var right=0
         for(i in 0 until rows.length()){
             val row=rows.getJSONArray(i)
             val time=row.getInt(0)
@@ -46,9 +48,12 @@ class Timeline(data:JSONObject){
             val fixed=mode=="Top"||mode=="Bottom"
             val text=row.getString(3).take(300)
             while(active.isNotEmpty() && active.peek()<=time)active.remove()
-            if(active.size>=7 || time-(cues.lastOrNull()?.start?:-2000)<1050)continue
+            while(left<i && rows.getJSONArray(left).getInt(0)<time-4000)left++
+            while(right<rows.length() && rows.getJSONArray(right).getInt(0)<=time+4000)right++
+            val dense=right-left>7
+            if(dense && (active.size>=7 || time-(cues.lastOrNull()?.start?:-2000)<1050))continue
             val key=java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFKC).lowercase().replace(clean,"").ifEmpty{text}
-            if(time-(recent[key]?:-30000)<24000)continue
+            if(dense && time-(recent[key]?:-30000)<24000)continue
             val w=paint.measureText(text)
             if(w>1650f)continue
             val lane=(if(mode=="Bottom")lanes.indices.reversed() else lanes.indices).firstOrNull{ n->
@@ -114,7 +119,7 @@ fun Timeline?.renderFrame(surface:android.view.Surface,ms:Int,sub:dev.cxr.byp.ba
         canvas.drawColor(0,PorterDuff.Mode.CLEAR)
         canvas.scale(canvas.width/1920f,canvas.height/1080f)
         if(sub!=null){canvas.save();canvas.clipRect(0,0,1920,860)}
-        if(sub?.occupiesTop(ms)!=true)this?.draw(canvas,ms)
+        if(this!=null){sub?.maskTop(canvas,ms);draw(canvas,ms)}
         if(sub!=null){canvas.restore();sub.draw(canvas,ms)}
     }finally{surface.unlockCanvasAndPost(canvas)}
 }

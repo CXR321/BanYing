@@ -11,6 +11,30 @@ import java.util.concurrent.FutureTask
 
 class RoomFeatureTest{
     private val inst=InstrumentationRegistry.getInstrumentation()
+    @Test fun pausedQueue(){
+        val h=Room(inst.targetContext,true).listen()
+        val g=Room(inst.targetContext)
+        try{
+            g.join(h.invite)
+            Thread.sleep(500)
+            g.suspendStage()
+            repeat(200){i->
+                h.send("1:T 0 $i 0 0 1")
+                g.send("1:R 0")
+                Thread.sleep(10)
+            }
+            Thread.sleep(600)
+            g.resumeStage()
+            check(h.connected && g.connected)
+            check(g.nextControl()=="1:T 0 199 0 0 1" && g.nextControl()==null)
+            check(h.nextControl()=="1:R 0")
+        }finally{g.close();h.close()}
+    }
+    @Test fun sparse(){
+        val rows=JSONArray()
+        repeat(3){rows.put(JSONArray().put(it*500).put("Normal").put(0xffffff).put("test"))}
+        check(dev.cxr.arc.Timeline(JSONObject().put("rows",rows).put("font",40).put("opacity",90).put("duration",6000)).count==3)
+    }
     @Test fun sharedAss(){
         val script="""[Script Info]
 PlayResX: 1920
@@ -29,7 +53,18 @@ Dialogue: 0,0:00:01.00,0:00:06.00,Default,,0,0,0,,{\kf50}Test"""
         fun render(o:JSONObject):android.graphics.Bitmap{
             val track=CaptionTrack("song.ass",o.getString("content"))
             val b=android.graphics.Bitmap.createBitmap(1920,1080,android.graphics.Bitmap.Config.ARGB_8888)
-            try{check(track.occupiesTop(1200));track.draw(android.graphics.Canvas(b),1200)}finally{track.close()}
+            try{
+                check(track.occupiesTop(1200))
+                val canvas=android.graphics.Canvas(b)
+                canvas.save()
+                track.maskTop(canvas,1200)
+                canvas.drawColor(android.graphics.Color.GREEN)
+                canvas.restore()
+                check(b.getPixel(50,45)!=0)
+                check((0..160).any{b.getPixel(960,it)==0})
+                b.eraseColor(0)
+                track.draw(canvas,1200)
+            }finally{track.close()}
             return b
         }
         check(render(sub).sameAs(render(data)))

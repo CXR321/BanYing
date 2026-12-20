@@ -35,29 +35,34 @@ public static class IdlePlayer {
   if($web.ApiToken){$headers.Authorization="Bearer $($web.ApiToken)"}
   $state=Invoke-RestMethod "http://127.0.0.1:$([int]$web.Port)/api/v1/current/video" -Headers $headers -MaximumRedirection 0 -TimeoutSec 3
   if($state.Playing -ne $false -or $state.Duration -ne 0 -or $state.Seekable -ne $false -or [IdlePlayer]::Active() -eq $proc[0].Id){throw 'Player in use'}
-  # Only confirm the specific remote access warning in this player's own modal.
+  # Only confirm known shutdown prompts in this player's own modal.
   Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
   $main=$proc[0].MainWindowHandle
   if(![IdlePlayer]::IsWindowEnabled($main) -or !$proc[0].CloseMainWindow()){throw 'Close deferred'}
+  # Set the restart guard before the dialog can disappear during UI automation.
+  $restart=$true
   for($attempt=0;$attempt -lt 30;$attempt++){
    if($proc[0].WaitForExit(150)){break}
-   if([IdlePlayer]::IsWindowEnabled($main)){continue}
+   try{
+   # WPF can leave the native parent enabled while showing an owned dialog.
    $win=[System.Windows.Automation.AutomationElement]::FromHandle($main)
    $dlg=$win.FindFirst([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Window))
    if(!$dlg -or $dlg.Current.ProcessId -ne $proc[0].Id){continue}
    $scope=[System.Windows.Automation.TreeScope]::Subtree
    $prompt='远程访问功能仍在工作中，关闭弹弹play后其他应用将无法访问此播放器的数据，是否继续？'
    $match=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$prompt)
-   if(!$dlg.FindFirst($scope,$match)){continue}
+   if(!$dlg.FindFirst($scope,$match) -and $dlg.Current.Name -notmatch '^当前仍有[0-9]+个下载任务正在运行，是否继续关闭弹弹play？$'){continue}
    $buttons=$dlg.FindAll($scope,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))
    if($buttons.Count -ne 2){continue}
    $yes=@($buttons|Where-Object {$_.Current.Name -eq '是'})
    if($yes.Count -ne 1){continue}
    $yes[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-   break
+   }catch{
+    # A disappearing WPF window invalidates its automation elements.
+    if($proc[0].HasExited){break}
+   }
   }
-  if(!$proc[0].WaitForExit(30000)){throw 'Close deferred'}
-  $restart=$true
+  if(!$proc[0].WaitForExit(90000)){throw 'Close deferred'}
  }
  if(Get-Process dandanplay -ErrorAction SilentlyContinue){throw 'Player busy'}
  $backup="$PSScriptRoot/work/before-write"

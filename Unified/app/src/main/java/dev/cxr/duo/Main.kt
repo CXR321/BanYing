@@ -113,8 +113,8 @@ fun Cinema() {
     }
     val panelWidth=LocalPhysicalLengthConverter.current.dpToLength(900.dp,LengthUnit.Meters)
     val oldZoom=listOf(82,100,125)[prefs.getInt("size",1).coerceIn(0,2)]
-    var zoom by remember { mutableIntStateOf(prefs.getInt("zoom",oldZoom).coerceIn(45,10000)) }
-    var distance by remember { mutableIntStateOf(prefs.getInt("distanceCm",300).coerceIn(160,10000)) }
+    var zoom by remember { mutableIntStateOf(prefs.getInt("zoom",oldZoom).coerceIn(45,15000)) }
+    var distance by remember { mutableIntStateOf(prefs.getInt("distanceCm",300).coerceIn(160,20000)) }
     var tilt by remember { mutableIntStateOf(prefs.getInt("tiltDeg",0).coerceIn(-45,60)) }
     var screenDrag by remember { mutableStateOf(false) }
     LaunchedEffect(zoom,distance,tilt,screenDrag){
@@ -220,11 +220,12 @@ fun Cinema() {
     var trim by remember { mutableIntStateOf(0) }
     var centering by remember { mutableStateOf<Job?>(null) }
     var hallAnchor by remember { mutableStateOf<Entity?>(null) }
+    var offset by remember { mutableFloatStateOf(1f) }
     fun rotateBy(degrees:Int){
         val q=base ?: return
         trim=degrees.coerceIn(-90,90)
         root?.components?.get(TransformComponent::class.java)?.setQuaternion(q*roll(trim*PI.toFloat()/180f)*projectionPitch(tilt/6.2f))
-        hallAnchor?.components?.get(TransformComponent::class.java)?.setQuaternion(projectionPitch(-tilt/6.2f)*roll(-trim*PI.toFloat()/180f)*projectionPitch(-1f))
+        hallAnchor?.components?.get(TransformComponent::class.java)?.setQuaternion(projectionPitch(-tilt/6.2f)*roll(-trim*PI.toFloat()/180f)*projectionPitch(-offset))
     }
     LaunchedEffect(tilt,root){rotateBy(trim)}
     fun center(source:String="manual") {
@@ -242,7 +243,10 @@ fun Cinema() {
             }
             val tr=target.components[TransformComponent::class.java] ?: return@launch
             val q=level(pose.rotation)
-            base=world.convertRotationFrom(q*projectionPitch(1f),null)
+            // Explicit alignment uses the optical axis. Automatic centering retains the cinema preset.
+            offset=if(source=="manual")0f else 1f
+            if(source=="manual")tilt=0
+            base=world.convertRotationFrom(q*projectionPitch(offset),null)
             tr.setPosition(world.convertPositionFrom(pose.position,null))
             rotateBy(0)
             target.enabled=true
@@ -294,7 +298,6 @@ fun Cinema() {
         Log.i("DuoCinema","curve=$curve")
     }
     LaunchedEffect(visible,remote){ remote?.enabled=visible }
-    LaunchedEffect(visible,remote){ remote?.enabled=visible }
     dev.cxr.arc.Projection(transform,dmTransform,hit,remote,zoom,distance,aspect,actualCurve,panelWidth,!ready,browsing,settings,screenDrag)
     var playbackSurface by remember { mutableStateOf<android.view.Surface?>(null) }
     LaunchedEffect(hall,distance,zoom){
@@ -336,6 +339,7 @@ fun Cinema() {
         visible=true
         when(cmd){
             "play" -> if(ready)sync.command(if(sync.wanted)"P 0" else "P 1")
+            "away" -> host.leaveForPicker("away")
             "exit" -> host.leaveRoom()
             "back" -> seek(position-10000)
             "forward" -> seek(position+10000)
@@ -350,7 +354,7 @@ fun Cinema() {
             "left" -> rotateBy(trim+1)
             "right" -> rotateBy(trim-1)
             "level" -> rotateBy(0)
-            "timer" -> countdown=3
+            "timer" -> {countdown=if(countdown==0)2 else 0;settings=false;playlist=false}
             "center" -> {countdown=0;center();settings=false}
             "drag" -> dragging=true
             "release" -> dragging=false
@@ -361,17 +365,17 @@ fun Cinema() {
                 companion.headUntil=if(headSeconds>0)0L else android.os.SystemClock.elapsedRealtime()+8000L
                 if(companion.headUntil!=0L){settings=false;visible=false}
             }
-            "larger" -> zoom=(zoom+maxOf(5,zoom/25)).coerceAtMost(10000)
+            "larger" -> zoom=(zoom+maxOf(5,zoom/25)).coerceAtMost(15000)
             "smaller" -> zoom=(zoom-maxOf(5,zoom/25)).coerceAtLeast(45)
             "near" -> distance=(distance-maxOf(10,distance/25)).coerceAtLeast(160)
-            "far" -> distance=(distance+maxOf(10,distance/25)).coerceAtMost(10000)
+            "far" -> distance=(distance+maxOf(10,distance/25)).coerceAtMost(20000)
             "screenReset" -> {zoom=100;distance=300;tilt=0;rotateBy(0)}
             "tiltUp" -> tilt=(tilt+1).coerceAtMost(60)
             "tiltDown" -> tilt=(tilt-1).coerceAtLeast(-45)
             "screenDrag" -> screenDrag=true
             "screenRelease" -> screenDrag=false
-            else -> if(cmd.startsWith("zoom:")) zoom=cmd.substringAfter(':').toInt().coerceIn(45,10000)
-                    else if(cmd.startsWith("depth:")) distance=cmd.substringAfter(':').toInt().coerceIn(160,10000)
+            else -> if(cmd.startsWith("zoom:")) zoom=cmd.substringAfter(':').toInt().coerceIn(45,15000)
+                    else if(cmd.startsWith("depth:")) distance=cmd.substringAfter(':').toInt().coerceIn(160,20000)
                     else if(cmd.startsWith("tilt:")) tilt=cmd.substringAfter(':').toInt().coerceIn(-45,60)
                     else if(cmd.startsWith("curve")) curve=cmd.last().digitToInt()
         }
@@ -399,7 +403,7 @@ fun Cinema() {
             val mask=(if(l.xButtonPressed||r.aButtonPressed) 1 else 0) or
                 (if(l.yButtonPressed||r.bButtonPressed) 2 else 0) or
                 (if(l.triggerPressed||r.triggerPressed) 4 else 0)
-            val edge=mask and prev.inv()
+            val edge=(mask and prev.inv() and 5) or (prev and mask.inv() and 2)
             prev=mask
             val editing=settings && !browsing
             val cmd=sticks.update(editing,l.thumbstickPressed||r.thumbstickPressed,
@@ -434,9 +438,9 @@ fun Cinema() {
             checkpoint()
             heldAdjustment=null
             if(ready && room.host)current?.let{room.pickerResume=it.id to mp.currentPosition}
-            foreground=false;companion.stop();sync.background(true)
+            foreground=false;side.pause();companion.stop();sync.background(true)
         }
-        host.onReturn={foreground=true;sync.background(false)}
+        host.onReturn={room.resumeStage();foreground=true;sync.background(false);visible=true;stamp++;if(sideOpen)side.resume()}
         onDispose {
             checkpoint()
             host.onLeave=null;host.onReturn=null;host.command=null

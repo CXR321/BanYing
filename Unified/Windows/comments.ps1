@@ -70,11 +70,15 @@ $limit=5
 if($style.EnableTrimComment -eq 'true' -and [int]$style.TrimCommentPerSecond -gt 0){$limit=[int]$style.TrimCommentPerSecond}
 $smart=$config.smartFilter -ne $false
 if(!$smart -and $style.EnableTrimComment -ne 'true'){$limit=[int]::MaxValue}
-foreach($item in ($items|Sort-Object {$_.Time})){
+$ordered=@($items|Sort-Object {$_.Time})
+$left=0;$right=0
+foreach($item in $ordered){
  $t=$item.Time
  while($burst.Count -and $t-$burst.Peek() -ge 1){$null=$burst.Dequeue()}
  if($burst.Count -ge $limit){continue}
- if($smart){
+ while($left -lt $ordered.Count -and $ordered[$left].Time -lt $t-4){$left++}
+ while($right -lt $ordered.Count -and $ordered[$right].Time -le $t+4){$right++}
+ if($smart -and $right-$left -gt 7){
   $key=[ScreenFilter]::Key($item.Text)
   if($recent.ContainsKey($key) -and $t-$recent[$key] -lt 8){continue}
   $uid=$item.User

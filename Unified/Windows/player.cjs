@@ -35,10 +35,11 @@ async function fetchSources(root,x,force){
   return good(live)?[{file:live,shift:0}]:[]
  }
 }
-async function idle(root){
+async function idle(root,allowDownloads=false){
  const request=await player(root)
  const state=await (await request('current/video')).json()
  if(state.Playing!==false||state.Duration!==0||state.Seekable!==false)return false
+ if(allowDownloads)return true
  const tasks=await (await request('download/tasks')).json()
  return Array.isArray(tasks)&&tasks.every(t=>t.IsDeleted||t.StateText==='Stopped')
 }

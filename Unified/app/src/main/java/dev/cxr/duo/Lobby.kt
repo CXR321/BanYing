@@ -59,9 +59,11 @@ class Lobby:Activity(){
         panel.addView(label("同映    /    双人影院",28,0xffffffff.toInt()))
         panel.addView(label("双方可从自己的片库选片，也可直接使用头显文件。",16))
         row().addView(button("创建房间",true){short(null)})
-        panel.addView(label("创建后会显示 4 位房间码，私发给朋友即可。房间码有效期 15 分钟。",16))
+        panel.addView(label("创建后会显示 4 位房间码，私发给朋友即可。房间码有效期 1 小时。",16))
         panel.addView(label("加入朋友的房间",21,0xffffffff.toInt()))
         val input=EditText(this).apply{
+            setText(getSharedPreferences("lastRoom",0).getString("digits",""))
+            selectAll()
             hint="输入 4 位房间码或粘贴完整邀请";setSingleLine();textSize=16f
             setHintTextColor(0xff98acbf.toInt());setTextColor(-1);inputType=android.text.InputType.TYPE_CLASS_TEXT
         }
@@ -89,6 +91,7 @@ class Lobby:Activity(){
         options.addView(button("手动 WebRTC 建房"){beginRtc(null)})
     }
     private fun short(input:String?,fixed:String?=null){
+        if(input!=null)getSharedPreferences("lastRoom",0).edit().putString("digits",input).apply()
         val r=Room(applicationContext,input==null)
         pending=r
         panel.removeAllViews()
@@ -101,11 +104,11 @@ class Lobby:Activity(){
         thread{
             try{
                 val broker=ShortRoom(input?:fixed?:ShortRoom.generate())
-                val reply=if(r.host)broker.host(r){digits->
+                val reply=if(r.host)broker.host(r,fixed!=null){digits->
                     runOnUiThread{
                         if(pending===r && !isDestroyed){
                             code.text=digits.chunked(4).joinToString(" ")
-                            status.text="等待朋友加入。请在 15 分钟内把这 4 位数字私发给朋友，双方保持番映打开。"
+                            status.text="等待朋友加入。请在 1 小时内把这 4 位数字私发给朋友，双方保持番映打开。"
                         }
                     }
                 }else{broker.join(r);null}

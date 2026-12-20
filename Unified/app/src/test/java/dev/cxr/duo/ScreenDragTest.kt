@@ -10,16 +10,16 @@ class ScreenDragTest {
         assertEquals("screenDrag",move(0f,0f))
         assertNull(move(.002f,.005f))
         assertNull(drag.move(2,2f,2f,100,300))
-        assertEquals("zoom:10000",move(2f,0f))
+        assertEquals("zoom:15000",move(3f,0f))
         assertEquals("zoom:45",move(-1f,2f))
         assertFalse(drag.end(2))
         assertTrue(drag.end(1))
         move(0f,0f)
-        assertEquals("depth:10000",move(0f,2f))
+        assertEquals("depth:20000",move(0f,2f))
         assertEquals("depth:160",move(0f,-2f))
     }
     @Test fun edges(){
-        for(z in 45..10000 step 61)for(d in 160..10000 step 43){
+        for(z in 45..15000 step 61)for(d in 160..20000 step 43){
             val c=safeCurve(3,z,d)
             assertTrue(CinemaSurface(1,c,1.78f,z/100f,d/100f).rightEdge.z<-.99f)
         }

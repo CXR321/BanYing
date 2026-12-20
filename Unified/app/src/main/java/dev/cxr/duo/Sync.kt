@@ -93,7 +93,7 @@ class Sync(private val room:Room,private val player:Playback){
     fun tick(){
         val now=elapsedRealtime()
         while(true){
-            val msg=room.incoming.poll() ?: break
+            val msg=room.nextControl() ?: break
             if(msg.startsWith("$generation:"))receive(msg.substringAfter(":"),now)
         }
         if(generation==0)return

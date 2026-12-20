@@ -18,12 +18,22 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
     companion object { @Volatile var active:Room?=null }
     private val expiry=android.os.Handler(android.os.Looper.getMainLooper())
     private val expire=Runnable{if(active===this)close()}
-    fun resumeStage(){expiry.removeCallbacks(expire)}
+    @Volatile private var away=false
+    @Volatile private var peerAway=false
+    fun resumeStage(){
+        expiry.removeCallbacks(expire)
+        if(away){
+            lastPacket=elapsedRealtime()
+            away=false
+            send("A 0")
+        }
+    }
     fun suspendStage(){
         mic=false
         if(closed)return
         expiry.removeCallbacks(expire)
-        expiry.postDelayed(expire,900000)
+        if(!away){away=true;send("A 1")}
+        expiry.postDelayed(expire,3_600_000L)
     }
     @Volatile var film:Film?=null
         private set
@@ -42,7 +52,10 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
     private val paired=AtomicBoolean()
     private val voiceBusy=AtomicBoolean()
     private val outgoing=ArrayBlockingQueue<String>(64)
-    val incoming=ArrayBlockingQueue<String>(128)
+    private val incoming=ArrayBlockingQueue<String>(128)
+    // Timeline packets are full snapshots. A suspended stage has no consumer.
+    private val latestState=java.util.concurrent.atomic.AtomicReference<String?>()
+    fun nextControl():String?=incoming.poll() ?: latestState.getAndSet(null)
     @Volatile var connected=false
     @Volatile var closed=false
     @Volatile var failure=""
@@ -164,6 +177,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
             ticket=UUID.randomUUID().toString()
             try{
                 p.write("TY5|$ticket")
+                s.soTimeout=0 // control heartbeat owns the idle deadline after authentication
                 control(p)
             }finally{if(!closed)fail("访客已离开")}
         }else if(connected && ticket.isNotBlank() && auth==ticket){
@@ -213,7 +227,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                 require(response.startsWith("TY5|"))
                 ticket=response.substringAfter("|")
             }else require(response=="ok")
-            if(kind=="guestMovie")s.soTimeout=0
+            if(kind=="guestMovie" || kind=="control5")s.soTimeout=0
             sockets.removeIf { it.isClosed }
             return p
         }catch(e:Exception){sockets.remove(s);s.close();throw e}
@@ -322,7 +336,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                     val now=elapsedRealtime()
                     val waiting=fetchingSince
                     if(waiting!=0L && now-waiting>20000){fail("影片读取超时，请重新连接");return@thread}
-                    if(now-lastPacket>16000){fail("对方连接超时");return@thread}
+                    if(now-lastPacket>(if(away || peerAway)3_600_000L else 16_000L)){fail("对方连接超时");return@thread}
                     if(now-ping>1000){p.write("?$now");ping=now}
                 }
             }catch(e:Exception){p.close();if(!closed)fail("控制通道中断")}
@@ -332,6 +346,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                 val s=p.input.readUTF()
                 lastPacket=elapsedRealtime()
                 when(s.first()){
+                    'A' -> peerAway=s=="A 1"
                     'V' -> if(!host && s=="V guestMovie")guestEnabled=true
                     'G' -> if(host && s.length<64)acceptGuest(s)
                     'J' -> if(!host)confirmGuest(s)
@@ -339,7 +354,10 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                     'F' -> if(!host)announce(s)
                     '?'->send("!"+s.drop(1))
                     '!'->latency=((elapsedRealtime()-s.drop(1).toLong())/2).coerceIn(0,500)
-                    else->if(s.length<100 && !incoming.offer(s))break
+                    else->if(s.length<100){
+                        if(s.substringAfter(':').startsWith(if(host)"R " else "T "))latestState.set(s)
+                        else if(!incoming.offer(s))break
+                    }
                 }
             }
         }catch(_:Exception){}

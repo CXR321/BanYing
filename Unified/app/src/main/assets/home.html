@@ -25,13 +25,18 @@ dialog{width:min(490px,95vw);border:1px solid #ffffff16;border-radius:24px;paddi
 .mediaNav{min-height:52px}.mediaNav b{direction:rtl;text-align:left}
 #mediaRows{overscroll-behavior:contain}#mediaRows .item b{overflow-wrap:anywhere;min-width:0}dialog:has(#mediaRows) input{margin-top:10px}dialog:has(#mediaRows) .pill{margin-right:6px}
 @media(max-width:640px){.episodeGrid{grid-template-columns:repeat(3,minmax(0,1fr))}.episodeGrid button{padding:0 8px}.seriesInfo .poster{display:none}}
-dialog:has(#subRows){width:min(800px,95vw)}#subRows .item b{overflow-wrap:anywhere;min-width:0}html.stage dialog #subRows{max-height:258px}</style><body><div id="app"></div><dialog id="dlg"></dialog><script>
+dialog:has(#subRows){width:min(800px,95vw)}#subRows .item b{overflow-wrap:anywhere;min-width:0}html.stage dialog #subRows{max-height:258px}.cinema *{backdrop-filter:none!important;transition:none!important;animation:none!important}
+.cinema .card{contain:layout paint;content-visibility:auto;contain-intrinsic-block-size:auto 280px}
+.cinema .card:hover img{transform:none;filter:none}
+.cinema button:active{outline:2px solid var(--p)}
+</style><body><div id="app"></div><dialog id="dlg"></dialog><script>
 const  $=id=>document.getElementById(id), app=$('app'), d=$('dlg'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const paths={play:'M7 4L21 12L7 20Z',pause:'M7 5V19M17 5V19',search:'M20 20L16 16M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10',friends:'M3 20V18Q3 14 9 14T15 18V20M13 7A4 4 0 1 1 5 7A4 4 0 1 1 13 7M16 4Q22 7 16 11M17 14Q22 15 21 20',heart:'M12 21L3 12C-2 4 7 0 12 6C17 0 26 4 21 12Z',plus:'M12 4V20M4 12H20',x:'M6 6L18 18M18 6L6 18',back:'M20 12H4M11 5L4 12L11 19',pc:'M2 4H22V17H2ZM12 17V21M8 21H16',file:'M2 6H9L11 8H22V20H2Z',down:'M12 3V16M6 10L12 16L18 10M4 18V21H20V18',next:'M8 5L15 12L8 19',list:'M4 6H20M4 12H20M4 18H20'}
 const icon=k=>'<svg viewBox="0 0 24 24" fill="'+(k==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'
 const btn=(s,c,k='',cl='btn')=>'<button class="'+cl+'" onclick="'+c+'">'+(k?icon(k):'')+s+'</button>', item=(s,t,c,k='next',on=false)=>btn('<b>'+s+'<small>'+t+'</small></b>',c,k,'item'+(on?' active':''))
 let generation=__FILM__,hasFilm=generation>0
 const side=__SIDE__,host=__HOST__,picking=__PICK__,tabs=['首页','媒体库','头显','收藏','电脑文件'],favorites=new Set(JSON.parse(localStorage.favorites||'[]'))
+if(side)document.body.classList.add('cinema')
 let data=[],online=false,paired=false,busy=false,active=true,tab=0,h=0,stamp='',lastFiles='',timer,first=true,toastTimer,changed=false,jobs=[]
 let libraryStatus='',version=0,linked=false,cache=[],checking=true,firstCheck=Date.now()
 try{cache=JSON.parse(localStorage.catalog||'[]')}catch{}
@@ -69,7 +74,7 @@ function episodeGroups(g,local=false,preferred=-1){
  })
 }
 function progress(g){
- const x=g.eps[0],episodes=episodeGroups(g)
+ const x=g.eps[0],episodes=g.episodes||episodeGroups(g)
  const regular=episodes.filter(t=>!g.eps[t.index].special)
  const total=Number(x.episodeTotal)||regular.length
  if(x.plain||!x.id||!total||!x.episodeTotal&&!(x.eid>0)&&!regular.some(t=>episodeKey(g.eps[t.index]).startsWith('regular:')))
@@ -78,7 +83,7 @@ function progress(g){
  const seen=regular.filter(t=>t.seen||t.headset).length
  const complete=regular.length>=total&&regular.every(t=>t.versions.some(j=>typeof g.eps[j].desktopSeen==='boolean'))
  const count=complete?seen:Math.max(seen,Number(x.watched)||0)
- return Math.min(count,total)+'/'+total
+ return Math.min(count,total)+'/'+total+(count>=total?' ✓':'')
 }
 function nextEpisodes(g,n,local){
  const groups=episodeGroups(g,local,n)
@@ -188,12 +193,12 @@ async function refresh(force=false){
   }
  }catch(e){stamp='';changed=true;console.error('refresh',e.name);note('暂时无法读取片库，请重试')}finally{busy=false}
 }
-function wake(){if(!active){firstCheck=Date.now();checking=paired&&!online;if(checking)draw()}active=true;changed=true;refresh()}
+function wake(){if(!active){firstCheck=Date.now();checking=paired&&!online;if(checking)draw()}active=true;refresh()}
 function sleepPage(){active=false}
 setInterval(()=>{if(active&&paired&&!online&&(checking||Date.now()-firstCheck<12000))refresh()},400)
 setInterval(()=>refresh(),5500)
 d.onclose=()=>{stopVoice();if(changed&&active&&!busy)refresh()}
-function navigateTab(n){gridLimit=24;if(n===4){pcPath='';pcLimit=70}tab=n;d.close();draw();scrollTo(0,0)}
+function navigateTab(n){gridLimit=side?12:24;if(n===4){pcPath='';pcLimit=70}tab=n;d.close();draw();scrollTo(0,0)}
 function back(){if(d.open&&$('mediaRows')&&(mediaPath||$('mediaQuery').value))upMedia();else if(d.open)d.close();else if(tab===4&&pcPath)upPC();else if(tab===5)navigateTab(1);else if(tab)navigateTab(0);else if(side)act('back');else return false;return true}
 function playLabel(x){return picking?(hasFilm?'更换投屏':'投到放映室'):side?'投到银幕':x.sec?'进影院继续看':'进影院播放'}
 function src(x){return x.num?'头显原片':online?'电脑串流':checking?'正在同步':'电脑离线'}
@@ -283,7 +288,7 @@ function seasonGrid(ids){
   return '<div class="top" style="scroll-margin-top:106px;margin:26px 0 14px" id="season'+q+'"><h2>'+quarterTitle(q)+'　<small>'+rows.length+' 部</small></h2>'+btn('跳转季度','jumpQuarter()','','pill')+'</div><div class="grid">'+rows.map(i=>card(i)).join('')+'</div>'
  }).join('')
 }
-let gridObserver,gridLimit=24
+let gridObserver,gridLimit=side?12:24
 function fillGrid(ids){
  const grid=$('libraryGrid')
  if(!grid||gridLimit>=ids.length)return
@@ -295,11 +300,11 @@ function fillGrid(ids){
   if(!sentinel.isConnected||!entries.some(e=>e.isIntersecting))return
   gridObserver.unobserve(sentinel)
   const start=gridLimit
-  gridLimit=Math.min(ids.length,start+24)
+  gridLimit=Math.min(ids.length,start+(side?8:24))
   sentinel.insertAdjacentHTML('beforebegin',ids.slice(start,gridLimit).map(k=>card(k)).join(''))
   if(gridLimit>=ids.length)sentinel.remove()
   else gridObserver.observe(sentinel)
- },{rootMargin:'600px 0px'})
+ },{rootMargin:side?'200px 0px':'600px 0px'})
  gridObserver.observe(sentinel)
 }
 function draw(){
@@ -347,7 +352,8 @@ function detail(i,n){
     (e.localName?localAction(e,i,j):e.num<0?btn('从片库移除（保留文件）','forget('+e.num+')'):'')+
     (!side&&online&&e.cloudHistory==='unconfirmed'&&(e.finished||e.sec>=e.duration*.9)?btn('电脑补记','confirmCloud('+i+','+j+')'):'')+
     (!side&&!e.num&&online?btn('保存本集到头显','download('+i+','+j+')','down'):'')
-  d.querySelectorAll('.episodeGrid button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.index===group.index)))
+  d.querySelector('.episodeGrid [aria-pressed=true]')?.setAttribute('aria-pressed','false')
+  d.querySelector('.episodeGrid [data-index="'+group.index+'"]')?.setAttribute('aria-pressed','true')
  }
  function page(p){
   const start=p*12,end=Math.min(indices.length,start+12)
@@ -532,27 +538,33 @@ window.pairStatus=(state,value)=>{
  if(state==='error'){pairingNow=false;modal('配对未完成','<p>请确保电脑和头显可以互相访问，并在电脑安装向导中重试。</p>'+btn('重新配对','startPair()','','btn primary'))}
 }
 let busySharing=false
+function updateRoomBar(){
+ const bar=$('roomBar')
+ if(bar)bar.outerHTML=roomBar()
+}
 function roomBar(){
- return '<div class="row strip" style="flex-wrap:wrap"><div class="grow"><b>双人放映室　2 / 2 · '+(host?'房主':'访客')+'</b><small>'+(busySharing?'正在准备投屏…':hasFilm?'正在放映 · 浏览片库不会打断播放':'已连接 · 各自的片库仅自己可见，双方都能投屏')+'</small></div>'+btn('离开放映室','leaveRoom()','','pill')+'</div>'
+ return '<div id="roomBar" class="row strip" style="flex-wrap:wrap"><div class="grow"><b>双人放映室　2 / 2 · '+(host?'房主':'访客')+'</b><small>'+(busySharing?'正在准备投屏…':hasFilm?'正在放映 · 浏览片库不会打断播放':'已连接 · 各自的片库仅自己可见，双方都能投屏')+'</small></div>'+btn('离开放映室','leaveRoom()','','pill')+'</div>'
 }
 function disconnected(){d.close();modal('放映室连接已结束','<p>朋友已离开或网络连接中断。</p>'+btn('回到番映',"act('leave')",'back','btn primary'))}
-function projected(id){generation=id;hasFilm=true;busySharing=false;d.close();draw();note('已投到放映室')}
-function sharing(on){busySharing=on;draw();if(!on)note('无法读取影片，请检查片源或重新选片')}
+function projected(id){generation=id;hasFilm=true;busySharing=false;d.close();updateRoomBar();note('已投到放映室')}
+function sharing(on){busySharing=on;updateRoomBar();if(!on)note('无法读取影片，请检查片源或重新选片')}
 function leaveRoom(){modal('离开放映室？','<p>双方的连接将结束。</p>'+btn('留在房间','d.close()','','btn primary')+btn('确认离开',"act('leave')"))}
 function rooms(){
+ if(window.inRoom)return act('resumeRoom')
  const pin=localStorage.fixedRoom||''
- modal('双人放映室','<p>邀请有效 15 分钟，连接后可自由换片。</p>'+item('创建房间','生成随机 4 位房间码','createRoom()','plus')+item('加入朋友的房间','输入房间码或用键盘语音输入','join()','friends')+item('固定房间'+(/^\d{4}$/.test(pin)?' · '+pin:''),'双方约定同一个号码，随时建房或加入','fixedRoom()','friends')+btn('其他连接方式','advanced()','','ghost'))
+ modal('双人放映室','<p>邀请有效 1 小时，连接后可自由换片。</p>'+item('创建房间','生成随机 4 位房间码','createRoom()','plus')+item('加入朋友的房间','输入房间码或用键盘语音输入','join()','friends')+item('固定房间'+(/^\d{4}$/.test(pin)?' · '+pin:''),'双方约定同一个号码，随时建房或加入','fixedRoom()','friends')+btn('其他连接方式','advanced()','','ghost'))
 }
 function createRoom(){act('create')}
 function fixedRoom(){
  modal('固定房间','<p>在这台头显记住 4 位号码。房主先建房，另一人再加入。号码不独占，每次请核对对方身份。</p><input id="digits" type="text" inputmode="text" maxlength="24" placeholder="输入约定的 4 位数字">'+btn('保存并建房','useFixed(1)','plus','btn primary')+btn('保存并加入','useFixed(0)','friends')+btn('忘记号码','forgetRoom()'))
  $('digits').value=localStorage.fixedRoom||''
 }
-function forgetRoom(){localStorage.removeItem('fixedRoom');rooms()}
+function forgetRoom(){forgetJoined();localStorage.removeItem('fixedRoom');localStorage.removeItem('lastJoined');rooms()}
 function useFixed(hosting){
  const code=voiceDigits($('digits').value)
  if(!/^\d{4}$/.test(code))return note('请输入 4 位数字')
  localStorage.fixedRoom=code
+ if(!hosting)localStorage.lastJoined=code
  act(hosting?'fixed':'join',{code})
 }
 function advanced(){act('advanced')}
@@ -584,11 +596,13 @@ function speakCode(){
  api('action',{cmd:'speak',code}).catch(()=>roomSpeech(code,''))
  setTimeout(()=>roomSpeech(code,''),16000)
 }
+function forgetJoined(){api('action',{cmd:'forgetJoined'}).catch(()=>{});localStorage.removeItem('lastJoined');$('digits').value=''}
 function join(){
- modal('加入房间','<p id="speechTip">输入 4 位房间码，也可点系统键盘的麦克风逐位读出</p><div class="row"><input style="flex:1;min-width:0" id="digits" type="text" inputmode="text" maxlength="24" placeholder="输入房间码"><button id="voiceBtn" class="pill" onclick="speakCode()">语音输入</button></div>'+btn('加入房间','submitCode()','friends','btn primary')+btn('使用完整邀请','advanced()'))
+ modal('加入房间','<p id="speechTip">输入 4 位房间码，也可点系统键盘的麦克风逐位读出</p><div class="row"><input style="flex:1;min-width:0" id="digits" type="text" inputmode="text" maxlength="24" placeholder="输入房间码"><button id="voiceBtn" class="pill" onclick="speakCode()">语音输入</button></div>'+btn('加入房间','submitCode()','friends','btn primary')+btn('使用完整邀请','advanced()')+btn('清空上次输入','forgetJoined()'))
+ $('digits').value=localStorage.lastJoined||localStorage.fixedRoom||''
  $('digits').onfocus=()=>{if(voiceId)speakCode()}
  $('digits').onkeydown=e=>{if(e.key==='Enter')submitCode()}
 }
-function submitCode(){if(voiceId)return note('请先完成语音输入');let code=voiceDigits($('digits').value);if(!/^(?:\d{4}|\d{8})$/.test(code))return note('请输入 4 位数字');act('join',{code})}
+function submitCode(){if(voiceId)return note('请先完成语音输入');let code=voiceDigits($('digits').value);if(!/^(?:\d{4}|\d{8})$/.test(code))return note('请输入 4 位数字');localStorage.lastJoined=code;act('join',{code})}
 if(cache.length){paired=true;group([])}else draw();refresh()
 </script></body></html>

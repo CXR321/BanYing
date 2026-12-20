@@ -228,6 +228,7 @@ class CaptionTrack(name:String,encoded:String){
         Log.i("BanSub","loaded "+source.eventTimeCount+" events styled="+(styled!=null))
     }
     fun event(ms:Int)=styled?.event(ms)?:source.getNextEventTimeIndex(ms*1000L)
+    @Synchronized fun maskTop(canvas:Canvas,ms:Int){styled?.maskTop(canvas,ms)}
     @Synchronized fun occupiesTop(ms:Int)=styled?.prepare(ms)==true
     @Synchronized fun draw(canvas:Canvas,ms:Int){
         styled?.let{it.draw(canvas,ms);return}

@@ -17,7 +17,8 @@ class Home:Activity(){
         fun dismissLibrary(){current.get()?.finish()}
     }
     private var prompt:android.app.AlertDialog?=null
-    private fun offerRoom(){
+    fun offerRoom(){
+        library.web.evaluateJavascript("window.inRoom="+(dev.cxr.duo.Room.active?.connected==true),null)
         val room=dev.cxr.duo.Room.active?.takeIf{it.connected&&!it.closed}?:return
         if(prompt?.isShowing==true||isFinishing)return
         prompt=android.app.AlertDialog.Builder(this)
@@ -29,7 +30,8 @@ class Home:Activity(){
                     startActivity(Intent(this,dev.cxr.duo.platform.LaunchActivity::class.java))
                     finish()
                 }else Toast.makeText(this,"房间已断开",Toast.LENGTH_SHORT).show()
-            }.setNegativeButton("离开放映室"){_,_->room.close()}.show()
+            }.setNeutralButton("留在首页"){_,_->Toast.makeText(this,"点一起看即可返回房间",Toast.LENGTH_SHORT).show()}
+            .setNegativeButton("离开放映室"){_,_->room.close();library.web.evaluateJavascript("window.inRoom=false",null)}.show()
     }
     private lateinit var library:LibraryWindow
     private var recognizer:android.speech.SpeechRecognizer?=null
@@ -303,6 +305,8 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                                     web.evaluateJavascript("wake()",null)
                                 }
                                 "speak"->if(host is Home && code.matches(Regex("[0-9]{1,16}")))host.speak(code)
+                                "forgetJoined"->if(!spatial)host.getSharedPreferences("lastRoom",0).edit().clear().apply()
+                                "resumeRoom"->if(host is Home)host.offerRoom()
                                 "stopSpeech"->if(host is Home)host.stopSpeech()
                                 "pair"->if(!spatial)pairing.begin()
                                 "approve"->if(!spatial)pairing.confirm(code)
@@ -367,6 +371,9 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
         web.setBackgroundColor(0xff101015.toInt())
         web.settings.apply{javaScriptEnabled=true;domStorageEnabled=true;allowFileAccess=false;allowContentAccess=false}
         web.webViewClient=object:WebViewClient(){
+            override fun onPageFinished(view:WebView,url:String){
+                if(host is Home)view.evaluateJavascript("window.inRoom="+(dev.cxr.duo.Room.active?.connected==true),null)
+            }
             override fun shouldOverrideUrlLoading(view:WebView,r:WebResourceRequest)=true
             override fun shouldInterceptRequest(view:WebView,r:WebResourceRequest):WebResourceResponse?=if(r.isForMainFrame && r.url.scheme=="data")null else route(r)
         }

@@ -43,7 +43,14 @@ class SmoothTest {
         org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("live")=="yes")
         val ctx=inst.targetContext
         val home=inst.startActivitySync(Intent(ctx,Home::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as Home
-        val library=Home::class.java.getDeclaredField("library").apply{isAccessible=true}.get(home) as LibraryWindow
+        val original=Home::class.java.getDeclaredField("library").apply{isAccessible=true}.get(home) as LibraryWindow
+        val room=dev.cxr.duo.Room(ctx,true)
+        lateinit var library:LibraryWindow
+        inst.runOnMainSync{
+            original.pause()
+            library=LibraryWindow(home,room,null){}
+            home.setContentView(library.web)
+        }
         fun js(code:String):String{
             val future=CompletableFuture<String>()
             inst.runOnMainSync{library.web.evaluateJavascript(code){future.complete(it)}}
@@ -55,16 +62,17 @@ class SmoothTest {
                 if(js("typeof online!=='undefined'&&online&&data.length>0")=="true")break
             }
             Log.i("SmoothTest",js("[online,data.length,cache.length,document.querySelectorAll('.card').length]"))
-            check(js("online&&data.length>0")=="true")
+            check(js("online&&data.length>0&&side&&picking")=="true")
             val times=mutableListOf<Double>()
             for(n in 1..12){
                 times.add(js("(()=>{let t=performance.now();navigateTab("+n%2+");void app.offsetHeight;return performance.now()-t})()").toDouble())
                 Thread.sleep(140)
             }
             Log.i("SmoothTest","layoutMs="+times.sorted())
-            check(js("(()=>{let i=data.findIndex(a=>a.key==='17839');if(i<0)return true;detail(i);return progress(data[i])==='11/11'})()")=="true")
+            check(js("(()=>{let i=data.findIndex(a=>a.key==='17839');if(i<0)return true;detail(i);return progress(data[i])==='11/11 ✓'})()")=="true")
             js("d.close();historyList()")
             check(js("d.open&&d.innerText.includes('观看记录')")=="true")
-        }finally{inst.runOnMainSync{home.finish()}}
+            check(js("(()=>{let grid=app.firstChild;sharing(true);projected(2);return grid===app.firstChild&&hasFilm})()")=="true")
+        }finally{room.close();inst.runOnMainSync{home.setContentView(original.web);library.dispose();home.finish()}}
     }
 }

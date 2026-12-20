@@ -33,7 +33,7 @@ async function writeHistory(){
  let restart=false
  try{fs.closeSync(fs.openSync(path.join(cache,'dandanplay.litedb'),'r+'))}
  catch{
-  if(!cfg.idleRestart||!await player.idle(root)){dbStatus='头显进度已保存，等待弹弹play 停止播放、下载和做种后写入';retryAfter=Date.now()+60000;return}
+  if(!cfg.idleRestart||!await player.idle(root,true)){dbStatus='头显进度已保存，等待弹弹play 停止播放后写入';retryAfter=Date.now()+60000;return}
   restart=true
  }
  if(active||pending.size||Date.now()-Math.max(lastStreamRead,history.version)<120000||Object.entries(queue).some(([id,r])=>history.pending()[id]?.at!==r.at))return

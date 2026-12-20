@@ -31,7 +31,7 @@ internal class ScreenDrag{
             if(max(abs(dx),abs(dy))<.018f)return null
             horizontal=abs(dx)>abs(dy)
         }
-        return if(horizontal==true)"zoom:"+(size*exp(2.5f*dx)).roundToInt().coerceIn(45,10000)
-            else "depth:"+(depth*exp(2.5f*dy)).roundToInt().coerceIn(160,10000)
+        return if(horizontal==true)"zoom:"+(size*exp(2.5f*dx)).roundToInt().coerceIn(45,15000)
+            else "depth:"+(depth*exp(2.5f*dy)).roundToInt().coerceIn(160,20000)
     }
 }

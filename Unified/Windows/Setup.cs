@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 using Microsoft.Win32;
 using System.Collections.Generic;
 [assembly:AssemblyTitle("番映互联")]
-[assembly:AssemblyVersion("3.8.6.0")]
+[assembly:AssemblyVersion("3.8.7.0")]
 class Wizard:Form {
  static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BanYingConnect");
  static string work=Path.Combine(root,"work"), installed=Path.Combine(root,"BanYing.exe"), exe=Application.ExecutablePath;
@@ -105,7 +105,7 @@ class Wizard:Form {
   Add(new Label(),"头显 IPv4 地址（选填，留空自动发现）",26,322,530,25);
   Add(ip,"",26,350,260,30);
   Add(auto,"登录 Windows 后自动启动",26,385,500,28).Checked=true;
-  Add(sync,"同步新观看记录（允许空闲时重启弹弹play，需已启用远程访问）",26,415,538,28);
+  Add(sync,"同步新观看记录（后台重启可中断下载和做种，需远程访问）",26,415,538,28);
   Add(status,"只为当前用户安装。未勾选同步时只读访问弹弹play。",26,448,535,42);
   Add(apply,"安装并连接",355,496,200,46).Click+=async(s,e)=>await Install();
   apply.BackColor=Color.FromArgb(255,191,206);apply.FlatStyle=FlatStyle.Flat;
@@ -156,7 +156,7 @@ class Wizard:Form {
     if(auto.Checked)k.SetValue("BanYingConnect",Quote(installed)+" /run");else k.DeleteValue("BanYingConnect",false);
    }
    using(var k=Registry.CurrentUser.CreateSubKey(appKey)){
-    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.8.6");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
+    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.8.7");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
    }
    await Task.Run(()=>Start());
    restart=false;status.Text="已保存配对，正在检查头显和片库…";
