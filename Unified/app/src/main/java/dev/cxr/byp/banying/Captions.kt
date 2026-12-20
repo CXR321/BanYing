@@ -227,7 +227,7 @@ class CaptionTrack(name:String,encoded:String){
         if(parser is SsaParser)styled=runCatching{StyledAss(bytes)}.onFailure{Log.w("BanSub","ASS fallback",it)}.getOrNull()
         Log.i("BanSub","loaded "+source.eventTimeCount+" events styled="+(styled!=null))
     }
-    fun event(ms:Int)=if(styled!=null)ms/32 else source.getNextEventTimeIndex(ms*1000L)
+    fun event(ms:Int)=styled?.event(ms)?:source.getNextEventTimeIndex(ms*1000L)
     @Synchronized fun occupiesTop(ms:Int)=styled?.prepare(ms)==true
     @Synchronized fun draw(canvas:Canvas,ms:Int){
         styled?.let{it.draw(canvas,ms);return}

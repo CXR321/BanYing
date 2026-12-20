@@ -2,7 +2,7 @@ const fs=require('fs'),path=require('path'),http=require('http'),{spawn,execFile
 process.chdir(__dirname)
 const history=require('./history.cjs')
 const folders=require('./folders.cjs'),cfg=JSON.parse(fs.readFileSync('work/config.json','utf8')),root=cfg.player||'',cache=path.join(root,'Cache'),third=path.join(cache,'ThirdPartyCommentCacheEntity'),ps=process.argv[2],port=38761,token=JSON.parse(fs.readFileSync('work/peer.json','utf8')).key
-let lib=[],jobs=[],active,online=false,target,loading=false,info='',local=[],free=0
+let libraryStatus='',indexed=false,lib=[],jobs=[],active,online=false,target,loading=false,info='',local=[],free=0
 const read=f=>fs.readFileSync(f,'utf8')
 function sources(x,lookup){
  const out=[],add=(file,shift=0)=>{if(fs.existsSync(file)&&fs.statSync(file).size>260)out.push({file,shift})}
@@ -33,7 +33,7 @@ async function writeHistory(){
  let restart=false
  try{fs.closeSync(fs.openSync(path.join(cache,'dandanplay.litedb'),'r+'))}
  catch{
-  if(!cfg.idleRestart||!await player.idle(root)){dbStatus='等待弹弹play 空闲';retryAfter=Date.now()+60000;return}
+  if(!cfg.idleRestart||!await player.idle(root)){dbStatus='头显进度已保存，等待弹弹play 停止播放、下载和做种后写入';retryAfter=Date.now()+60000;return}
   restart=true
  }
  if(active||pending.size||Date.now()-Math.max(lastStreamRead,history.version)<120000||Object.entries(queue).some(([id,r])=>history.pending()[id]?.at!==r.at))return
@@ -52,11 +52,11 @@ async function refresh(){
  if(loading||writing)return
  loading=true
  try{
- let index=[]
+ let index=[],metadataError=false
  if(root)try{
  await run(ps,['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File','index.ps1'],{windowsHide:true})
  index=JSON.parse(read('work/library.json'))
- }catch{console.warn("Metadata unavailable; using shared files")}
+ }catch{metadataError=true;console.warn("Metadata unavailable; using shared files")}
  const lookup=new Map(),byCount=new Map(), receipts=new Map()
  for(let f of (fs.existsSync(third)?fs.readdirSync(third):[]).filter(f=>f.startsWith('b-'))){
  const file=path.join(third,f),xml=read(file),count=(xml.match(/<Comment /g)||[]).length
@@ -74,8 +74,16 @@ async function refresh(){
  if(a?.length===1)lookup.set(m[2],a[0].file)
  }}
  lib=(await folders.collect(cfg.libraries||cfg.library,index)).map(x=>({...x,uploadReceipt:receipts.get(x.eid),src:x.plain?[]:sources(x,lookup)}))
+ const matched=lib.filter(x=>!x.plain&&x.eid>0).length
+ libraryStatus=metadataError?'无法读取弹弹play 数据库，请检查安装目录、Cache 和访问权限。当前仅显示共享文件。'
+  :!lib.length?'共享目录里没有可读取的视频，请在电脑端选择实际存放视频的文件夹。'
+  :!root?'当前只共享了文件。要显示番剧，请在电脑端设置弹弹play 目录。'
+  :!index.length?'弹弹play 片库和共享目录没有交集。请把弹弹play 中视频所在的目录添加到共享目录。'
+  :!matched?'已读取弹弹play 数据库，但共享视频没有关联到番剧。请在弹弹play 中检查识别结果。'
+  :'已匹配 '+matched+' 个番剧文件，共享 '+lib.length+' 个视频。'
+ indexed=true
  info='同步于 '+new Date().toTimeString().slice(0,5)
- }catch(e){console.error(e.message);info='同步失败，请检查弹弹play 目录'}finally{loading=false}
+ }catch(e){console.error(e.message);info='同步失败，请检查弹弹play 目录';libraryStatus='无法扫描共享目录，请检查目录是否存在、有读取权限，移动硬盘是否已连接。'}finally{loading=false}
 }
 const pending=new Map()
 async function comments(x,force=false){
@@ -179,7 +187,7 @@ const server=http.createServer(async(req,res)=>{
  const dm=matches.length===1&&await comments(matches[0],u.searchParams.get('force')==='1')
  return res.end(dm?fs.readFileSync(dm.file):'{}')
  }
- if(p==='/list')return res.end(JSON.stringify(lib.map(history.merge)))
+ if(p==='/list')return res.end(JSON.stringify(history.catalog(lib)))
  if(req.method==='POST'){
  if(p==='/cloud'){
   const x=lib.find(v=>v.id===u.searchParams.get('id'))
@@ -206,18 +214,20 @@ const server=http.createServer(async(req,res)=>{
  }
  if(p==='/cancel'){const j=jobs.find(j=>!j.done&&j.id===u.searchParams.get('id')&&j.mode===u.searchParams.get('mode'));if(j){j.cancel=true;j.proc?.kill();if(j!==active){j.done=true;j.note='已取消'}}}
  }
- res.end(JSON.stringify({subtitles:true,online,info:dbStatus?info+" · "+dbStatus:info,version:history.version,loading,free,local,jobs:jobs.map(({id,mode,note,done})=>({id,mode,note,done}))}))
+ const since=Number(u.searchParams.get('since'))
+ const updates=p==='/state'&&since>0&&since<history.version?history.changes(lib,since):undefined
+ res.end(JSON.stringify({updates,libraryStatus,initializing:loading&&!indexed,subtitles:true,online,info:dbStatus?info+" · "+dbStatus:info,version:history.version,loading,free,local,jobs:jobs.map(({id,mode,note,done})=>({id,mode,note,done}))}))
  }catch(e){console.error(e.message);res.writeHead(500).end()}
 })
 server.listen(port,'127.0.0.1',async()=>{
- await refresh()
  setInterval(writeHistory,15000)
  upload=require('./link.cjs')(token,port,(ok,m)=>{
  online=ok
  if(m?.progress)history.ingest(m.progress,lib)
  if(m?.files){local=m.files;free=m.free}
- if(m?.url==='ping')return history.snapshot(local,lib)
+ if(m?.url==='ping'&&indexed)return history.snapshot(local,lib)
  },readBlock)
+ await refresh()
  setInterval(()=>{if(!active&&online)refresh()},300000)
 })
 

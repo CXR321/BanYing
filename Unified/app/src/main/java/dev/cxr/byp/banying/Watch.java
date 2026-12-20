@@ -157,7 +157,7 @@ public class Watch extends Activity {
  final Runnable tick=new Runnable(){public void run(){save();handler.postDelayed(this,5000);}};
  static final int SYNC=38752;
  static String key(String id){return id.substring(0,8)+(id.endsWith(":test")?":test":"");}
- static JSONObject latest(Context c,String id){
+ public static JSONObject latest(Context c,String id){
   JSONObject best=null;
   for(String store:new String[]{"history","desktop"}){
    for(java.util.Map.Entry<String,?> e:c.getSharedPreferences(store,0).getAll().entrySet()){

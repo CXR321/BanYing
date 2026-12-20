@@ -11,7 +11,9 @@ dialog{width:min(490px,95vw);border:1px solid #ffffff16;border-radius:24px;paddi
 .seriesInfo h2,#selectedTitle,.episodeGrid b,.mediaNav b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .seriesInfo h2{font-size:23px;margin:0}#selectedTitle{font-size:18px;margin:5px 0}
 #selectedSource,.episodeGrid small{color:#b8b5c3}
-#episodeActions{height:64px}.epNav{height:52px;justify-content:space-between}#epPages{font-size:15px}
+#selectedSource{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.seriesInfo>div{min-width:0}
+.versionFiles .item b{overflow-wrap:anywhere;white-space:normal;text-align:left}
+#episodeActions{min-height:64px;flex-wrap:wrap}.epNav{height:52px;justify-content:space-between}#epPages{font-size:15px}
 #epPages button{background:#ffffff10;padding:10px 16px;border-radius:16px}
 #epPages button:disabled{opacity:.35}
 .episodeGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
@@ -31,14 +33,58 @@ const btn=(s,c,k='',cl='btn')=>'<button class="'+cl+'" onclick="'+c+'">'+(k?icon
 let generation=__FILM__,hasFilm=generation>0
 const side=__SIDE__,host=__HOST__,picking=__PICK__,tabs=['首页','媒体库','头显','收藏','电脑文件'],favorites=new Set(JSON.parse(localStorage.favorites||'[]'))
 let data=[],online=false,paired=false,busy=false,active=true,tab=0,h=0,stamp='',lastFiles='',timer,first=true,toastTimer,changed=false,jobs=[]
-let linked=false,cache=[],checking=true,firstCheck=Date.now()
+let libraryStatus='',version=0,linked=false,cache=[],checking=true,firstCheck=Date.now()
 try{cache=JSON.parse(localStorage.catalog||'[]')}catch{}
+// File indexes stay stable for download, delete and exact per-file resume.
+function episodeKey(e){
+ if(e.plain||String(e.aid||'').startsWith('folder-'))return 'file:'+(e.id||e.num)
+ const number=String(e.ep||'').normalize('NFKC').match(/^第\s*(\d+(?:\.\d+)?)\s*[话集話]/)
+ if(!e.special&&number)return 'regular:'+Number(number[1])
+ if(e.eid>0)return 'episode:'+e.eid
+ return 'file:'+(e.id||e.num)
+}
+function episodeGroups(g,local=false,preferred=-1){
+ if(!local&&preferred===-1&&g.episodes)return g.episodes
+ const groups=new Map(),aliases=new Map()
+ for(const e of g.eps)if(e.eid>0&&episodeKey(e).startsWith('regular:'))aliases.set(e.eid,episodeKey(e))
+ for(let j=0;j<g.eps.length;j++){
+  const e=g.eps[j],key=aliases.get(e.eid)||episodeKey(e)
+  if(!groups.has(key))groups.set(key,{versions:[],seen:false,headset:false})
+  const group=groups.get(key)
+  group.seen||=!!(e.desktopSeen||e.seenAt||e.source==='电脑'&&e.pos>=.9)
+  group.headset||=!!(e.headsetSeen||e.finished||e.duration>0&&e.sec>=e.duration*.9)
+  if(!local||e.num)group.versions.push(j)
+ }
+ const score=j=>{
+  const x=g.eps[j]
+  return Math.max(0,x.history?.at||0,x.played||0,((x.last||0)-62135596800)*1000)
+ }
+ return [...groups.values()].filter(t=>t.versions.length).map(t=>{
+  t.index=t.versions.includes(preferred)?preferred:t.versions.reduce((a,b)=>{
+   const diff=score(b)-score(a)
+   if(diff)return diff>0?b:a
+   return !g.eps[a].num&&g.eps[b].num?b:a
+  })
+  return t
+ })
+}
 function progress(g){
- const x=g.eps[0],total=Number(x.episodeTotal)||g.eps.length
- if(x.plain||!x.id)return g.eps.length>1?g.eps.length+' 集':x.num?'头显':'视频'
- const played=new Set(g.eps.filter(e=>!e.special&&(e.seenAt||e.finished)).map(e=>e.eid||e.id))
- const count=x.watched==null?played.size:Number(x.watched)
+ const x=g.eps[0],episodes=episodeGroups(g)
+ const regular=episodes.filter(t=>!g.eps[t.index].special)
+ const total=Number(x.episodeTotal)||regular.length
+ if(x.plain||!x.id||!total||!x.episodeTotal&&!(x.eid>0)&&!regular.some(t=>episodeKey(g.eps[t.index]).startsWith('regular:')))
+  return g.eps.length>1?g.eps.length+' 个文件':x.num?'头显':'视频'
+ // The desktop can have history for episodes outside the shared folders.
+ const seen=regular.filter(t=>t.seen||t.headset).length
+ const complete=regular.length>=total&&regular.every(t=>t.versions.some(j=>typeof g.eps[j].desktopSeen==='boolean'))
+ const count=complete?seen:Math.max(seen,Number(x.watched)||0)
  return Math.min(count,total)+'/'+total
+}
+function nextEpisodes(g,n,local){
+ const groups=episodeGroups(g,local,n)
+ const start=groups.findIndex(t=>t.index===n)
+ if(start<0)return []
+ return groups.slice(start+1).map(t=>g.eps[t.index]).filter(e=>e.id).slice(0,24)
 }
 const normalize=v=>String(v||'').normalize('NFKC').toLowerCase().replace(/[\s._·-]+/g,'')
 
@@ -51,7 +97,18 @@ const api=async(path,args={})=>{
 function modal(s,b){d.innerHTML='<div class="top"><h2>'+s+'</h2>'+btn('','d.close()','x','round')+'</div>'+b;d.scrollTop=0;if(!d.open)d.showModal()}
 function note(s){clearTimeout(toastTimer);document.querySelector('.notice')?.remove();const n=document.createElement('div');n.className='notice';n.textContent=s;(d.open?d:document.body).append(n);toastTimer=setTimeout(()=>n.remove(),3000)}
 const time=t=>t?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):'', title=i=>esc(data[i].name)
+let cacheTimer
+function saveCatalog(){
+ clearTimeout(cacheTimer)
+ cacheTimer=setTimeout(()=>{if(paired)try{localStorage.catalog=JSON.stringify(cache)}catch{}},900)
+}
+const episodeSort=new Intl.Collator('zh',{numeric:true})
 function group(files){
+ const localById=new Map()
+ for(const f of files){
+  const m=f.name.match(/-([a-f0-9]{8}) 原片[.]/)
+  if(m)localById.set(m[1],f)
+ }
  const m=new Map(),hits=new Set()
  function add(key,name,x){
   if(!m.has(key))m.set(key,{key,name,eps:[],pic:'',last:0})
@@ -61,45 +118,56 @@ function group(files){
   g.libraryLast=Math.max(g.libraryLast||0,x.played||0,x.seriesAt||0,x.seenAt||0);g.added=Math.max(g.added||0,x.added||0);g.last=Math.max(g.last,x.seriesAt||0,x.seenAt||0,x.played||0,Math.round(((x.last||0)-62135596800)*1000),x.history?.at||0)
  }
  for(const x of cache){
-  let f=files.find(f=>f.name.includes('-'+x.id.slice(0,8)+' 原片.'))
+  let f=localById.get(x.id.slice(0,8))
   if(!online&&!paired&&!f)continue
   if(f)hits.add(f.num)
   let sec=f?.history && (f.history.at||0)>(x.played||0)?f.history.sec:x.sec||0
   add(String(x.aid||x.id),x.title||x.name,{...x,num:f?.num,localName:f?.localName,localSize:f?.localSize,history:f?.history,finished:x.duration>0&&sec>=x.duration*.98,sec:x.duration>0&&sec>=x.duration*.98?0:sec})
  }
- for(const f of files)if(!hits.has(f.num))add('file'+f.num,f.name.replace(/-[a-f0-9]{8} 原片.*$/,''),{...f,ep:'头显文件',duration:f.history?.total,sec:f.history?.sec||0})
+ for(const f of files)if(!hits.has(f.num))add('file'+f.num,f.name.replace(/-[a-f0-9]{8} 原片.*$/,''),{...f,ep:'头显文件',duration:f.history?.total,sec:f.history?.sec>=f.history?.total*.98?0:f.history?.sec||0})
  data=[...m.values()].sort((a,b)=>b.last-a.last||b.added-a.added||a.name.localeCompare(b.name,"zh"))
  for(const g of data){
-  g.eps.sort((a,b)=>(a.eid&&b.eid?a.eid-b.eid:0)||(a.ep||'').localeCompare(b.ep||'','zh',{numeric:true}))
+  g.eps.sort((a,b)=>(a.eid&&b.eid?a.eid-b.eid:0)||episodeSort.compare(a.ep||'',b.ep||''))
   const at=x=>Math.max(0,x.seenAt||0,x.played||0,x.history?.at||0,((x.last||0)-62135596800)*1000)
-  g.sel=g.eps.reduce((n,x,j)=>at(x)>at(g.eps[n])?j:n,0)
-  g.search=normalize([g.name,...g.eps.flatMap(x=>[x.name,x.ep,x.aliases,x.filename,x.folder])].join(' '))
+  g.episodes=episodeGroups(g)
+  g.sel=g.episodes.map(t=>t.index).reduce((n,j)=>at(g.eps[j])>at(g.eps[n])?j:n)
+  g.search=null
  }
  h=0;draw()
 }
 async function refresh(force=false){
  if(busy||!active)return
- if(d.open&&online){changed=true;return}
+ if(d.open&&online)return
  busy=true
  try{
   let local=await api('local'),files=JSON.stringify(local.files)
   paired=local.paired
   const ready=!!local.ready
   if(ready!==linked&&local.ready!=null){linked=ready;if(ready){checking=true;draw()}}
-  if(!paired){linked=false;cache=[];localStorage.removeItem("catalog");checking=false}
+  if(!paired){version=0;linked=false;cache=[];localStorage.removeItem("catalog");checking=false}
   if(first){
    if(!cache.length||local.files.length||!paired)group(local.files)
    lastFiles=files;first=false
   }
   let connected=false,rebuild=false,jobChange=false
   if(paired&&local.ready!==false)try{
-   const s=await api(force?'sync':'state')
+   const s=await api(force?'sync':'state',{since:version})
    if(!linked){linked=true;checking=true;draw()}
-   let key=s.info+'-'+s.version
+   libraryStatus=s.libraryStatus||''
+   if(s.initializing){
+    checking=true
+    if(online){online=false;draw()}
+    return
+   }
+   let key=s.info.split(' · ')[0]
    jobChange=JSON.stringify(jobs)!==JSON.stringify(s.jobs||[]);jobs=s.jobs||[]
-   if(!online||stamp!==key||!cache.length||force){
+   if(!online||stamp!==key||!cache.length||force||version!==s.version&&!Array.isArray(s.updates)){
     const fresh=await api('list')
-    if(Array.isArray(fresh)){cache=fresh;stamp=key;rebuild=true;try{localStorage.catalog=JSON.stringify(cache)}catch{}}
+    if(Array.isArray(fresh)){cache=fresh;stamp=key;version=s.version;rebuild=true;saveCatalog()}
+   }else if(s.version!==version&&Array.isArray(s.updates)){
+    const patch=new Map(s.updates.map(x=>[x.id,x]))
+    for(const e of cache)if(patch.has(e.id))Object.assign(e,patch.get(e.id))
+    version=s.version;rebuild=true
    }
    connected=true
   }catch{}
@@ -124,14 +192,14 @@ function wake(){if(!active){firstCheck=Date.now();checking=paired&&!online;if(ch
 function sleepPage(){active=false}
 setInterval(()=>{if(active&&paired&&!online&&(checking||Date.now()-firstCheck<12000))refresh()},400)
 setInterval(()=>refresh(),5500)
-d.onclose=()=>{stopVoice();if(changed)refresh()}
-function navigateTab(n){if(n===4){pcPath='';pcLimit=70}tab=n;d.close();draw();scrollTo(0,0)}
+d.onclose=()=>{stopVoice();if(changed&&active&&!busy)refresh()}
+function navigateTab(n){gridLimit=24;if(n===4){pcPath='';pcLimit=70}tab=n;d.close();draw();scrollTo(0,0)}
 function back(){if(d.open&&$('mediaRows')&&(mediaPath||$('mediaQuery').value))upMedia();else if(d.open)d.close();else if(tab===4&&pcPath)upPC();else if(tab===5)navigateTab(1);else if(tab)navigateTab(0);else if(side)act('back');else return false;return true}
 function playLabel(x){return picking?(hasFilm?'更换投屏':'投到放映室'):side?'投到银幕':x.sec?'进影院继续看':'进影院播放'}
 function src(x){return x.num?'头显原片':online?'电脑串流':checking?'正在同步':'电脑离线'}
 function card(i,wide=false){
  const a=data[i],x=a.eps[a.sel],pos=x.sec/(x.duration||1)
- return '<button class="card" onclick="'+(wide?'play('+i+','+a.sel+')':'detail('+i+')')+'"><div class="pic">'+(a.pic?'<img loading="lazy" src="'+a.pic+'" onerror="this.remove()">':'<span class="fallback">番映</span>')+'<span>'+(wide?'剩 '+Math.max(1,Math.ceil((x.duration-x.sec)/60))+' 分钟':progress(a))+'</span><i style="width:'+Math.min(100,pos*100)+'%"></i></div><b>'+title(i)+'</b><small>'+esc(x.ep||x.name)+'</small></button>'
+ return '<button class="card" onclick="'+(wide?'play('+i+','+a.sel+')':'detail('+i+')')+'"><div class="pic">'+(a.pic?'<img decoding="async" loading="lazy" src="'+a.pic+'" onerror="this.remove()">':'<span class="fallback">番映</span>')+'<span>'+(wide?'剩 '+Math.max(1,Math.ceil((x.duration-x.sec)/60))+' 分钟':progress(a))+'</span><i style="width:'+Math.min(100,pos*100)+'%"></i></div><b>'+title(i)+'</b><small>'+esc(x.ep||x.name)+'</small></button>'
 }
 let pcPath='',pcChildren=[],pcLimit=70
 function switchPC(i){pcPath=pcChildren[i];pcLimit=70;draw();scrollTo(0,0)}
@@ -215,14 +283,35 @@ function seasonGrid(ids){
   return '<div class="top" style="scroll-margin-top:106px;margin:26px 0 14px" id="season'+q+'"><h2>'+quarterTitle(q)+'　<small>'+rows.length+' 部</small></h2>'+btn('跳转季度','jumpQuarter()','','pill')+'</div><div class="grid">'+rows.map(i=>card(i)).join('')+'</div>'
  }).join('')
 }
+let gridObserver,gridLimit=24
+function fillGrid(ids){
+ const grid=$('libraryGrid')
+ if(!grid||gridLimit>=ids.length)return
+ if(!window.IntersectionObserver){grid.insertAdjacentHTML('beforeend',ids.slice(gridLimit).map(k=>card(k)).join(''));return}
+ const sentinel=document.createElement('div')
+ sentinel.style.cssText='height:2px;grid-column:1/-1'
+ grid.appendChild(sentinel)
+ gridObserver=new IntersectionObserver(entries=>{
+  if(!sentinel.isConnected||!entries.some(e=>e.isIntersecting))return
+  gridObserver.unobserve(sentinel)
+  const start=gridLimit
+  gridLimit=Math.min(ids.length,start+24)
+  sentinel.insertAdjacentHTML('beforebegin',ids.slice(start,gridLimit).map(k=>card(k)).join(''))
+  if(gridLimit>=ids.length)sentinel.remove()
+  else gridObserver.observe(sentinel)
+ },{rootMargin:'600px 0px'})
+ gridObserver.observe(sentinel)
+}
 function draw(){
+ gridObserver?.disconnect()
+
  let ids=data.map((a,i)=>i).filter(i=>tab===2?data[i].eps.some(x=>x.num):tab===3?favorites.has(data[i].key):true)
  if(tab===1)ids.sort((i,j)=>data[j].libraryLast-data[i].libraryLast||data[j].added-data[i].added||data[i].name.localeCompare(data[j].name,'zh'))
- let recent=ids.filter(i=>data[i].eps.some(x=>x.sec>0&&x.sec<x.duration))
+ let recent=ids.filter(i=>{const a=data[i],x=a.eps[a.sel];return x.sec>0&&x.sec<x.duration})
  let featured=[...new Set([...recent,...ids.filter(i=>data[i].pic),...ids])].slice(0,4)
  let i=featured[h]??featured[0],a=data[i],x=a?.eps[a.sel]
  const header='<header><button class="logo" onclick="navigateTab(0)"><svg viewBox="0 0 40 40"><path fill="currentColor" d="M4 8Q4 3 9 5L34 17Q39 20 34 23L9 35Q4 37 4 32Z"/><path fill="#19171e" d="M12 13L26 20L12 27Z"/></svg>番映</button><nav>'+tabs.map((t,n)=>n===4&&!online&&!paired?'':btn(t,'navigateTab('+n+')','',tab===n||tab===5&&n===1?'on':'')).join('')+'</nav><div class="grow"></div>'+btn('<span class="wide">搜索</span>','search()','search','ghost')+btn('<i class="dot '+(online?'':'off')+'"></i>'+(online?'电脑已连接':linked?'已连接 · 同步中':checking?'正在连接':paired?'电脑离线':'连接电脑'),'devices()','','pill')+(side?btn('收起',"act('back')",'back','pill'):btn('一起看','rooms()','friends','pill'))+'</header><main>'+
- (picking?roomBar():'')
+ (picking?roomBar():'')+(online&&libraryStatus&&!libraryStatus.startsWith('已匹配')?'<div class="row strip"><small>'+esc(libraryStatus)+'</small></div>':'')
  if(tab===2){app.innerHTML=header+headsetView();return}
  if(tab===4){app.innerHTML=header+pcView();return}
  if(!online&&!data.length&&checking&&paired){app.innerHTML=header+'<section class="firstLocal"><h2>正在读取片库…</h2>'+btn('打开头显文件','pick()','file','pill')+'</section></main>';return}
@@ -232,12 +321,16 @@ function draw(){
  (!tab&&a?'<div class="hero" style="margin-top:'+(picking||!online?20:0)+'px"><div class="art" style="background-image:url('+a.pic+')"></div><div class="copy"><div class="tag">'+(picking?'从我的片库选片':x.sec?'继续上次观看':'我的片库')+'</div><h1>'+title(i)+'</h1><p>'+esc(x.ep||'正片')+'　·　'+src(x)+'</p><div class="actions">'+btn(playLabel(x),'play('+i+','+a.sel+')','play','btn primary')+btn('详情','detail('+i+')')+'</div></div><div class="dots">'+featured.map((_,j)=>'<button aria-label="推荐 '+(j+1)+'" class="'+(j===h?'sel':'')+'" onclick="h='+j+';draw()"></button>').join('')+'</div></div>':'')+
  (!tab&&recent.some(k=>k!==i)?'<section><div class="top"><h2>继续观看</h2>'+btn('观看记录','historyList()','list','ghost')+'</div><div class="rail">'+recent.filter(k=>k!==i).slice(0,4).map(k=>card(k,true)).join('')+'</div></section>':'')+
  '<section><div class="top"><h2>'+(tab?['','最近播放优先','头显文件','我的收藏','','季度番表'][tab]:'我的片库')+'　<small>'+ids.length+' 部</small></h2><div class="row">'+(tab===5?btn('最近播放优先','navigateTab(1)','list','pill'):tab<2?btn('季度番表','navigateTab(5)','list','pill'):'')+btn('打开头显文件','pick()','file','pill')+'</div></div>'+
- (tab===5&&ids.length?seasonGrid(ids):ids.length?'<div class="grid">'+ids.map(k=>card(k)).join('')+'</div>':'<div class="empty"><h2>'+(tab===3?'暂无可用收藏':'还没有本地影片')+'</h2><p>从头显打开视频，或让朋友选片给你看。</p>'+btn('打开视频','pick()','file','btn primary')+(side?'':btn('加入房间','join()','friends'))+'</div>')+'</section></main>'
+ (tab===5&&ids.length?seasonGrid(ids):ids.length?'<div class="grid" id="libraryGrid">'+ids.slice(0,gridLimit).map(k=>card(k)).join('')+'</div>':'<div class="empty"><h2>'+(tab===3?'暂无可用收藏':'还没有本地影片')+'</h2><p>从头显打开视频，或让朋友选片给你看。</p>'+btn('打开视频','pick()','file','btn primary')+(side?'':btn('加入房间','join()','friends'))+'</div>')+'</section></main>'
+ fillGrid(ids)
 }
 function detail(i,n){
  const a=data[i]
  if(n==null)n=tab===2?a.eps.findIndex(x=>x.num):a.sel
- const indices=a.eps.map((_,j)=>j).filter(j=>tab!==2||a.eps[j].num)
+ const groups=episodeGroups(a,tab===2,n)
+ const indices=groups.map(t=>t.index)
+ const byFile=new Map()
+ for(const t of groups)for(const j of t.versions)byFile.set(j,t)
  const x=a.eps[n]
  if(!x)return
  modal('影片详情','<div class="series"><div class="seriesInfo">'+(a.pic?'<img class="poster" onerror="this.remove()" src="'+a.pic+'">':'')+'<div><h2>'+title(i)+'</h2><div id="selectedTitle"></div><small id="selectedSource"></small></div>'+btn(favorites.has(a.key)?'已收藏':'收藏','star('+i+','+n+')','heart','pill')+'</div><div id="episodeActions"></div>'+(indices.length>1?'<div class="epNav"><b>选集 · 已看 '+progress(a)+'</b><div id="epPages"></div></div><div class="episodeGrid"></div>':'')+'</div>')
@@ -246,21 +339,23 @@ function detail(i,n){
   selected=j
   const e=a.eps[j]
   $('selectedTitle').textContent=e.ep||e.name||'正片'
-  $('selectedSource').textContent=[src(e),time(e.duration),e.sec?'上次看到 '+time(e.sec):'',e.cloudHistory==='ack'?'弹弹play 已上传':e.cloudHistory==='unconfirmed'?'云端未确认':''].filter(Boolean).join(' · ')
+  const group=byFile.get(j)
+  $('selectedSource').textContent=[src(e),time(e.duration),e.sec?'上次看到 '+time(e.sec):'',e.headsetSeen?'头显已看 · 电脑待同步':e.cloudHistory==='ack'?'弹弹play 已上传':e.cloudHistory==='unconfirmed'?'云端未确认':'',group.versions.length>1?e.name:''].filter(Boolean).join(' · ')
   d.querySelector('.seriesInfo .pill').onclick=()=>star(i,j)
   $('episodeActions').innerHTML=btn(playLabel(e),'play('+i+','+j+')','play','btn primary')+
+    (group.versions.length>1?btn('版本 '+(group.versions.indexOf(j)+1)+'/'+group.versions.length,'versions('+i+','+j+')','','pill'):'')+
     (e.localName?localAction(e,i,j):e.num<0?btn('从片库移除（保留文件）','forget('+e.num+')'):'')+
     (!side&&online&&e.cloudHistory==='unconfirmed'&&(e.finished||e.sec>=e.duration*.9)?btn('电脑补记','confirmCloud('+i+','+j+')'):'')+
     (!side&&!e.num&&online?btn('保存本集到头显','download('+i+','+j+')','down'):'')
-  d.querySelectorAll('.episodeGrid button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.index===j)))
+  d.querySelectorAll('.episodeGrid button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.index===group.index)))
  }
  function page(p){
   const start=p*12,end=Math.min(indices.length,start+12)
   const grid=d.querySelector('.episodeGrid')
   grid.innerHTML=indices.slice(start,end).map(j=>{
-   const e=a.eps[j],label=e.ep||e.name||String(j+1)
+   const group=byFile.get(j),e=a.eps[j],label=e.ep||e.name||String(j+1)
    const number=label.match(/^第\s*([0-9.]+)\s*[话集話]/)
-   return '<button data-index="'+j+'" aria-pressed="'+(j===selected)+'" title="'+esc(label)+'"><b>'+esc(number?'第 '+number[1]+' 话':label)+'</b><small>'+(e.finished||e.seenAt?'✓ 已看':e.sec?'续看 '+time(e.sec):time(e.duration)||src(e))+'</small></button>'
+   return '<button data-index="'+j+'" aria-pressed="'+(j===selected)+'" title="'+esc(label)+'"><b>'+esc(number?'第 '+number[1]+' 话':label)+'</b><small>'+(group.seen?'✓ 已看':group.headset?'头显已看':e.sec?'续看 '+time(e.sec):time(e.duration)||src(e))+(group.versions.length>1?' · '+group.versions.length+' 版':'')+'</small></button>'
   }).join('')
   grid.querySelectorAll('button').forEach(b=>b.onclick=()=>select(+b.dataset.index))
   $('epPages').innerHTML=indices.length<=12?'':('<button '+(p?'':'disabled')+'>上一页</button><span>'+(start+1)+'–'+end+' / '+indices.length+'</span><button '+(end===indices.length?'disabled':'')+'>下一页</button>')
@@ -271,6 +366,14 @@ function detail(i,n){
  }
  select(n)
  if(indices.length>1)page(Math.floor(indices.indexOf(n)/12))
+}
+function versions(i,n){
+ const a=data[i],group=episodeGroups(a,tab===2,n).find(t=>t.index===n)
+ if(!group)return
+ modal('选择播放版本','<p>'+esc(a.eps[n].ep||a.name)+' · 已看状态共享，播放进度按文件保留</p><div class="scroll versionFiles">'+group.versions.map(j=>{
+  const e=a.eps[j]
+  return item(esc(e.name||e.localName||e.ep),[src(e),time(e.duration),e.sec?'续看 '+time(e.sec):'',esc(e.folder||'')].filter(Boolean).join(' · '),'detail('+i+','+j+')','file',j===n)
+ }).join('')+'</div>'+btn('返回选集','detail('+i+','+n+')'))
 }
 function star(i,n){const k=data[i].key;favorites.has(k)?favorites.delete(k):favorites.add(k);localStorage.favorites=JSON.stringify([...favorites]);draw();detail(i,n)}
 function confirmCloud(i,j){
@@ -288,9 +391,19 @@ function confirmCloud(i,j){
 }
 async function download(i,n){try{await api('add',{id:data[i].eps[n].id});note('已加入下载队列，完成后可在「头显」中播放');changed=true;refresh()}catch{note('下载失败，请检查电脑连接')}}
 function search(){modal('搜索片库','<input placeholder="片名、别名、文件名或文件夹" id="query" oninput="find(this.value)"><div id="res" class="scroll"></div>');find('');$('query').focus()}
-function gMatches(a,v){return a.search.includes(normalize(v))}
+function gMatches(a,v){a.search??=normalize([a.name,...a.eps.flatMap(x=>[x.name,x.ep,x.aliases,x.filename,x.folder])].join(' '));return a.search.includes(normalize(v))}
 function find(v){$('res').innerHTML=data.map((a,i)=>gMatches(a,v)?item(title(i),progress(a),'tab=0;detail('+i+')'):'').join('')||'<p>没有找到影片</p>'}
-function historyList(){modal('观看记录','<div class="scroll">'+data.map((a,i)=>a.eps[a.sel].sec?item(title(i),time(a.eps[a.sel].sec)+' · 继续播放','play('+i+','+a.sel+')','play'):'').join('')+'</div>')}
+function historyList(){
+ const rows=[]
+ for(const [i,g] of data.entries())for(const t of g.episodes){
+  const n=t.index,x=g.eps[n],at=Math.max(x.played||0,x.history?.at||0,x.seenAt||0)
+  if(at<=0&&!x.sec&&!x.finished)continue
+  const state=x.headsetSeen?'头显已看 · 电脑待同步':x.finished||t.seen?'已看':x.sec?time(x.sec)+' · 续看':'播放过'
+  rows.push({at,i,n,label:[esc(x.ep||x.name),state].join(' · ')})
+ }
+ rows.sort((a,b)=>b.at-a.at)
+ modal('观看记录','<div class="scroll">'+(rows.slice(0,100).map(r=>item(title(r.i),r.label,'detail('+r.i+','+r.n+')','play')).join('')||'<p>暂无观看记录</p>')+'</div>')
+}
 async function act(cmd,args={}){try{await api('action',{cmd,...args});d.close()}catch{note('无法打开，请检查片源和电脑连接')}}
 function forget(num){act('forget',{num})}
 let mediaList=[],mediaBase=0,mediaPath='',mediaParents=[],mediaDirs=[]
@@ -350,7 +463,7 @@ function chooseMedia(i){
  if(picking)modal(hasFilm?'更换放映内容？':'投到双人放映室？','<p>同时分享匹配的字幕 · '+esc(mediaList[i].name)+'</p>'+btn('确认投屏','playMedia('+i+')','play','btn primary')+btn('取消','browseMedia()'))
  else playMedia(i)
 }
-function playMedia(i){if(mediaBase!==generation)return note('影片已更换，请重新选片');act('play',{media:mediaList[i].media,generation:mediaBase})}
+function playMedia(i){if(mediaBase!==generation)return note('影片已更换，请重新选片');act('play',{media:mediaList[i].media,sec:mediaList[i].sec||0,generation:mediaBase})}
 function pick(){mediaPath='';mediaParents=[];return browseMedia()}
 let captionFiles=[]
 async function captionMenu(){
@@ -384,14 +497,15 @@ async function chooseCaption(value){
 }
 
 function args(i,n){if(i==null)return {};let a=data[i],x=a.eps[n];return {id:x.id||'',num:x.num||'',sec:x.sec||0,title:a.name+' · '+(x.ep||'正片')}}
-function play(i,n){if(!online&&!data[i].eps[n].num){refresh();return note(checking?'正在同步，请稍后播放':'请先连接电脑，或选择头显文件')}if(busySharing)return note('正在准备投屏…');if(picking)modal(hasFilm?'更换放映内容？':'投到双人放映室？','<p>将同时分享匹配的字幕，双方从头观看《'+title(i)+'》 '+esc(data[i].eps[n].ep||'')+'</p>'+btn('确认投屏','confirmPlay('+i+','+n+','+generation+')','play','btn primary')+btn('取消','d.close()'));else confirmPlay(i,n)}
-function confirmPlay(i,n,expected=generation){
+function play(i,n){if(!online&&!data[i].eps[n].num){refresh();return note(checking?'正在同步，请稍后播放':'请先连接电脑，或选择头显文件')}if(busySharing)return note('正在准备投屏…');if(picking)modal(hasFilm?'更换放映内容？':'投到双人放映室？','<p>将同时分享匹配的字幕，双方'+(data[i].eps[n].sec?'从 '+time(data[i].eps[n].sec)+' 续看':'从头观看')+'《'+title(i)+'》 '+esc(data[i].eps[n].ep||'')+'</p>'+btn('确认投屏','confirmPlay('+i+','+n+','+generation+')','play','btn primary')+(data[i].eps[n].sec?btn('从头投屏','confirmPlay('+i+','+n+','+generation+',true)'):'')+btn('取消','d.close()'));else confirmPlay(i,n)}
+function confirmPlay(i,n,expected=generation,restart=false){
  const a=data[i],params=args(i,n)
- if(!picking&&params.id)params.queue=JSON.stringify(a.eps.slice(n+1,n+25).filter(x=>x.id&&(tab!==2||x.num)).map(x=>[x.id,x.ep||x.name,x.sec||0,x.num||0]))
+ if(restart)params.sec=0
+ if(!picking&&params.id)params.queue=JSON.stringify(nextEpisodes(a,n,tab===2).map(x=>[x.id,x.ep||x.name,x.sec||0,x.num||0]))
  act('play',{...params,generation:expected})
 }
 let pairingNow=false
-d.addEventListener('close',()=>{if(changed&&active)setTimeout(()=>refresh(),0);if(pairingNow){pairingNow=false;api('action',{cmd:'endPair'}).catch(()=>{})}})
+d.addEventListener('close',()=>{if(pairingNow){pairingNow=false;api('action',{cmd:'endPair'}).catch(()=>{})}})
 function showTransfers(){
  modal('传输队列','<div class="scroll">'+jobs.map(j=>{
   const e=cache.find(x=>x.id===j.id)
@@ -399,7 +513,7 @@ function showTransfers(){
  }).join('')+'</div>'+btn('刷新','d.close();refresh().then(showTransfers)'))
 }
 function devices(){
- const status=online?'电脑片库已连接，原片可直接串流。':linked?'电脑已连接，正在同步片库。':paired?'已经配对。保持 PICO 互联连接，番映互联会在 Windows 登录后自动连接。':'看本地视频和加入房间无需电脑。要串流或下载电脑视频，请先在 Windows 上打开番映安装程序。'
+ const status=online?esc(libraryStatus||'电脑片库已连接，原片可直接串流。'):linked?'电脑已连接，正在同步片库。':paired?'已经配对。保持 PICO 互联连接，番映互联会在 Windows 登录后自动连接。':'看本地视频和加入房间无需电脑。要串流或下载电脑视频，请先在 Windows 上打开番映安装程序。'
  modal('连接电脑','<p>'+status+'</p>'+(paired?btn(online?'同步片库':'重新连接','d.close();refresh(true)','pc','btn primary'):'')+(jobs.length&&online?btn('传输队列','showTransfers()','list'):'')+(side?'<p>首次配对请返回番映首页，点右上角的连接电脑。</p>':btn(paired?'更换配对电脑':'首次连接 Windows','setupPC()','pc',paired?'btn':'btn primary'))+btn('返回片库','d.close()'))
 }
 function setupPC(){

@@ -35,17 +35,29 @@ try {
     if($month -ge 1 -and $month -le 12){$premiere[$a]=[int]$Matches[1]*10000+$month*100+[int]$Matches[3];break}
    }
   }
+  $airing=$b['IsOnAir'].IsBoolean -and $b['IsOnAir'].AsBoolean
+  $aired=@{}
+  $future=$false
   foreach($ep in $b['Episodes'].AsArray){
    if(!$ep){continue}
    $key=[string]$ep['EpisodeId'].AsInt64
    $regular[$key]=$ep['EpisodeNumber'].AsString -match '^\d+$'
+   if($airing -and $regular[$key] -and $ep['AirDate'].IsDateTime){
+    $date=$ep['AirDate'].AsDateTime.ToLocalTime()
+    if($date.Year -gt 1970){
+     if($date.Date -le [datetime]::Today){$aired[[int]$ep['EpisodeNumber'].AsString]=$true}
+     else{$future=$true}
+    }
+   }
    if(!$premiere[$a] -and $ep['EpisodeNumber'].AsString -eq '1' -and $ep['AirDate'].IsDateTime){
     $date=$ep['AirDate'].AsDateTime.ToLocalTime()
     if($date.Year -ge 1900){$premiere[$a]=[int]$date.ToString('yyyyMMdd')}
    }
   }
   $titles=@($b['Titles'].AsArray | ForEach-Object {$_['Title'].AsString} | Select-Object -Unique)
-  $series[$a]=@{total=$b['EpisodeTotal'].AsInt32;aliases=($titles -join ' ')}
+  $total=$b['EpisodeTotal'].AsInt32
+  if($airing -and $aired.Count -gt 0 -and ($future -or $total -le 0 -or $aired.Count -lt $total)){$total=$aired.Count}
+  $series[$a]=@{total=$total;aliases=($titles -join ' ')}
  }
  foreach($b in $db.GetCollection('bangumihistories').FindAll()){
   $watched[$b['AnimeId'].AsInt32]=$b['EpisodeWatched'].AsInt32

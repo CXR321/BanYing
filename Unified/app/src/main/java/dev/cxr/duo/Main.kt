@@ -113,8 +113,8 @@ fun Cinema() {
     }
     val panelWidth=LocalPhysicalLengthConverter.current.dpToLength(900.dp,LengthUnit.Meters)
     val oldZoom=listOf(82,100,125)[prefs.getInt("size",1).coerceIn(0,2)]
-    var zoom by remember { mutableIntStateOf(prefs.getInt("zoom",oldZoom).coerceIn(45,1000)) }
-    var distance by remember { mutableIntStateOf(prefs.getInt("distanceCm",300).coerceIn(160,5000)) }
+    var zoom by remember { mutableIntStateOf(prefs.getInt("zoom",oldZoom).coerceIn(45,10000)) }
+    var distance by remember { mutableIntStateOf(prefs.getInt("distanceCm",300).coerceIn(160,10000)) }
     var tilt by remember { mutableIntStateOf(prefs.getInt("tiltDeg",0).coerceIn(-45,60)) }
     var screenDrag by remember { mutableStateOf(false) }
     LaunchedEffect(zoom,distance,tilt,screenDrag){
@@ -361,17 +361,17 @@ fun Cinema() {
                 companion.headUntil=if(headSeconds>0)0L else android.os.SystemClock.elapsedRealtime()+8000L
                 if(companion.headUntil!=0L){settings=false;visible=false}
             }
-            "larger" -> zoom=(zoom+maxOf(5,zoom/25)).coerceAtMost(1000)
+            "larger" -> zoom=(zoom+maxOf(5,zoom/25)).coerceAtMost(10000)
             "smaller" -> zoom=(zoom-maxOf(5,zoom/25)).coerceAtLeast(45)
             "near" -> distance=(distance-maxOf(10,distance/25)).coerceAtLeast(160)
-            "far" -> distance=(distance+maxOf(10,distance/25)).coerceAtMost(5000)
+            "far" -> distance=(distance+maxOf(10,distance/25)).coerceAtMost(10000)
             "screenReset" -> {zoom=100;distance=300;tilt=0;rotateBy(0)}
             "tiltUp" -> tilt=(tilt+1).coerceAtMost(60)
             "tiltDown" -> tilt=(tilt-1).coerceAtLeast(-45)
             "screenDrag" -> screenDrag=true
             "screenRelease" -> screenDrag=false
-            else -> if(cmd.startsWith("zoom:")) zoom=cmd.substringAfter(':').toInt().coerceIn(45,1000)
-                    else if(cmd.startsWith("depth:")) distance=cmd.substringAfter(':').toInt().coerceIn(160,5000)
+            else -> if(cmd.startsWith("zoom:")) zoom=cmd.substringAfter(':').toInt().coerceIn(45,10000)
+                    else if(cmd.startsWith("depth:")) distance=cmd.substringAfter(':').toInt().coerceIn(160,10000)
                     else if(cmd.startsWith("tilt:")) tilt=cmd.substringAfter(':').toInt().coerceIn(-45,60)
                     else if(cmd.startsWith("curve")) curve=cmd.last().digitToInt()
         }
@@ -423,15 +423,22 @@ fun Cinema() {
         provider.start()
         onDispose {provider.removeControllerActionListener(listener);provider.stop()}
     }
+    val history=remember(host){RoomProgress{id,sec,total->dev.cxr.arc.saveProgress(host,id,sec,total)}}
+    fun checkpoint(flush:Boolean=true,ended:Boolean=false){
+        if(!ready || current?.uri==null)return
+        history.sample(if(ended)duration else position,duration,playing,android.os.SystemClock.elapsedRealtime(),flush,ended)
+    }
     DisposableEffect(mp) {
         host.command={action(it)}
         host.onLeave={
+            checkpoint()
             heldAdjustment=null
             if(ready && room.host)current?.let{room.pickerResume=it.id to mp.currentPosition}
             foreground=false;companion.stop();sync.background(true)
         }
         host.onReturn={foreground=true;sync.background(false)}
         onDispose {
+            checkpoint()
             host.onLeave=null;host.onReturn=null;host.command=null
             mp.release()
             stream?.close()
@@ -453,6 +460,8 @@ fun Cinema() {
                 sync.loaded()
                 Log.i("DuoCinema","prepared ${w}x${h}")
             },buffer=sync::buffer,ended={
+                if(current!==f)return@open
+                checkpoint(ended=true)
                 if(room.host){sync.command("P 0");sync.command("S 0")}
                 visible=true
             },failed={e->
@@ -466,8 +475,11 @@ fun Cinema() {
             canPick=room.host || room.guestEnabled
             val next=room.film
             if(next!=null && next!==current && !room.closed){
+                checkpoint()
+                history.select(if(next.uri!=null)next.progressId else null)
                 side.changed(next.id)
                 sync.reset(next.id)
+                if(room.host && next.startMs>0)sync.command("S "+next.startMs)
                 room.pickerResume?.let{(id,ms)->
                     if(id==next.id && room.host){sync.command("P 0");sync.command("S $ms")}
                     room.pickerResume=null
@@ -485,6 +497,7 @@ fun Cinema() {
             if(!room.host && canPick && current==null && status=="已连接，等待房主选片")status="双方均可选片 · 点选片分享自己的视频"
             mic=room.mic
             if(ready){position=mp.currentPosition;val was=playing;playing=mp.isPlaying;if(was && !playing)visible=true}
+            checkpoint(flush=room.closed)
             connection=when{
                 room.closed -> room.failure
                 sync.peerError -> "对方播放失败，请更换影片"

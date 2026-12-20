@@ -67,8 +67,36 @@ function merge(x){
  v.sec=Math.round((x.pos||0)*x.duration)
  v.source='电脑'
  if(r&&r.at>=x.played){
- v.source='PICO';v.sec=r.sec;v.duration=r.total;v.pos=r.sec/r.total;v.last=r.at/1000+62135596800
+ v.source='PICO';v.played=r.at;v.sec=r.sec;v.duration=r.total;v.pos=r.sec/r.total;v.last=r.at/1000+62135596800
  }
  return v
 }
-module.exports={pending,acknowledge,snapshot,merge,ingest,get version(){return Math.max(0,...Object.values(records).map(x=>x.at))}}
+// Headset completion is local evidence only. Never use it as a cloud acknowledgment.
+function catalog(lib){
+ const rows=lib.map(merge)
+ const pending=new Map()
+ for(const x of rows){
+  if(x.plain||x.special||!(x.eid>0)||x.desktopSeen||x.source!=='PICO'||!(x.pos>=.9))continue
+  if(!pending.has(x.aid))pending.set(x.aid,new Set())
+  pending.get(x.aid).add(x.eid)
+ }
+ for(const x of rows){
+  const ids=pending.get(x.aid)
+  if(!ids)continue
+  x.headsetSeen=ids.has(x.eid)
+  x.desktopWatched=x.watched
+  x.watched=Math.min(x.episodeTotal||Infinity,(x.watched||0)+ids.size)
+ }
+ return rows
+}
+// Return only affected series while the library snapshot is unchanged.
+function changes(lib,since){
+ if(!Number.isSafeInteger(since)||since<=0)return
+ const ids=new Set(lib.filter(x=>records[x.id]?.at>since).map(x=>x.aid))
+ if(ids.size>8)return
+ const subset=lib.filter(x=>ids.has(x.aid))
+ if(subset.length>128)return
+ return catalog(subset).map(x=>({id:x.id,sec:x.sec,pos:x.pos,duration:x.duration,played:x.played,last:x.last,
+    source:x.source,watched:x.watched,headsetSeen:!!x.headsetSeen,cloudHistory:x.cloudHistory||null}))
+}
+module.exports={changes,catalog,pending,acknowledge,snapshot,merge,ingest,get version(){return Math.max(0,...Object.values(records).map(x=>x.at))}}

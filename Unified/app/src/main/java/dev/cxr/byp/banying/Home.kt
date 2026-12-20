@@ -91,6 +91,15 @@ class Home:Activity(){
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         current=java.lang.ref.WeakReference(this)
+        val ctx=applicationContext
+        kotlin.concurrent.thread(name="BanExitInfo"){
+            runCatching{
+                ctx.getSystemService(android.app.ActivityManager::class.java)
+                    .getHistoricalProcessExitReasons(ctx.packageName,0,3).forEach{
+                        android.util.Log.i("BanExit","time="+it.timestamp+" reason="+it.reason+" status="+it.status+" pssKB="+it.pss)
+                    }
+            }
+        }
         library=LibraryWindow(this)
         setContentView(library.web)
     }
@@ -131,7 +140,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
         base=id;sending=false
         web.evaluateJavascript("window.projected?.($id)",null)
     }
-    private fun share(uri:Uri,expected:Int){
+    private fun share(uri:Uri,expected:Int,id:String,sec:Int){
         val r=room?:return
         if(sending || (r.film?.id?:0)!=expected || r.closed)return
         if(!r.host && !r.guestEnabled){
@@ -140,7 +149,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
         sending=true
         web.evaluateJavascript("sharing(true)",null)
         kotlin.concurrent.thread(name="RoomSelect"){
-            runCatching{r.publish(uri,expected)}.onFailure{
+            runCatching{r.publish(uri,expected,id,sec)}.onFailure{
                 android.util.Log.w("BanHome","cast failed "+it.javaClass.simpleName)
                 host.runOnUiThread{
                     if(!disposed && base==expected){
@@ -151,7 +160,8 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
             }
         }
     }
-    private val catalog=java.util.concurrent.ConcurrentHashMap<String,Long>()
+    @Volatile private var catalog:Map<String,Long> = emptyMap()
+    private val validId=Regex("[a-f0-9-]{36}")
     private fun reply(data:ByteArray,mime:String="application/json")=WebResourceResponse(mime,"utf-8",ByteArrayInputStream(data))
     private fun json(obj:Any)=reply(obj.toString().toByteArray())
     private fun route(r:WebResourceRequest):WebResourceResponse{
@@ -182,7 +192,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                         while(c.moveToNext()){
                             val num=c.getLong(0)
                             if(num<=0 || c.getLong(3)<=0)continue
-                            list.put(JSONObject().put("media",num).put("name",c.getString(1)).put("folder",c.getString(2)).put("size",c.getLong(3)))
+                            list.put(JSONObject().put("media",num).put("sec",dev.cxr.arc.localResume(this,ContentUris.withAppendedId(root,num))).put("name",c.getString(1)).put("folder",c.getString(2)).put("size",c.getLong(3)))
                         }
                     }
                     return json(JSONObject().put("files",list).put("granted",granted))
@@ -206,7 +216,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                         if(!name.matches(Regex(".*[.](mp4|mkv|m4v|webm|mov|avi|ts|wmv|flv|m2ts|mts|mpg|mpeg|3gp|ogv)",RegexOption.IGNORE_CASE)))continue
                         val num=-1L-(grant.uri.toString().hashCode().toLong() and 0xffffffffL)
                         docs[num]=grant.uri
-                        list.put(JSONObject().put("name",name).put("num",num))
+                        list.put(JSONObject().put("name",name).put("num",num).put("history",dev.cxr.arc.localHistory(this,grant.uri)))
                     }
                     return json(JSONObject().put("paired",link.key!=null).put("ready",link.control?.isClosed==false && link.stream?.isClosed==false).put("files",list))
                 }
@@ -220,18 +230,33 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                 "/state","/list","/sync","/add"->{
                     if(link.control==null)return bad()
                     val id=arg("id")
-                    val url=if(path=="/add"){require(catalog.containsKey(id));"/add?mode=raw&id="+id}else path
+                    val url=if(path=="/add"){require(catalog.containsKey(id));"/add?mode=raw&id="+id}else if(path=="/state" && arg("since").toLongOrNull()!=null)"/state?since="+arg("since").toLong() else path
                     val bytes=link.request(url,path=="/add"||path=="/sync")
                     if(bytes.isEmpty())return bad()
                     if(path=="/list"){
-                        val all=JSONArray(String(bytes))
-                        catalog.clear()
-                        for(i in 0 until all.length()){
-                            val x=all.getJSONObject(i)
-                            val key=x.getString("id")
-                            if(key.matches(Regex("[a-f0-9-]{36}")))catalog[key]=x.optLong("size")
+                        // Only the id and size are needed to open a stream. Do not
+                        // duplicate the entire WebView catalog in a second JSON tree.
+                        val next=HashMap<String,Long>()
+                        android.util.JsonReader(bytes.inputStream().reader(Charsets.UTF_8)).use{reader->
+                            reader.beginArray()
+                            while(reader.hasNext()){
+                                var key=""
+                                var length=0L
+                                reader.beginObject()
+                                while(reader.hasNext()){
+                                    when(reader.nextName()){
+                                        "id"->key=reader.nextString()
+                                        "size"->if(reader.peek()==android.util.JsonToken.NUMBER)length=reader.nextLong() else reader.skipValue()
+                                        else->reader.skipValue()
+                                    }
+                                }
+                                reader.endObject()
+                                if(key.matches(validId))next[key]=length
+                            }
+                            reader.endArray()
                         }
-                        android.util.Log.i("BanHome","catalog ready, items="+all.length())
+                        catalog=next
+                        android.util.Log.i("BanHome","catalog ready, items="+next.size)
                     }
                     return reply(bytes)
                 }
@@ -307,7 +332,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
         host.startActivityForResult(Intent(this,Lobby::class.java).putExtra("mode",mode).putExtra("digits",code),33)
     }
     private fun show(uri:Uri,id:String="",sec:Int=0,title:String="",queue:String=""){
-        if(picking){share(uri,base);return}
+        if(picking){share(uri,base,id,sec);return}
         val v=Intent(this,dev.cxr.arc.platform.LaunchActivity::class.java).setDataAndType(uri,"video/*").putExtra("sec",sec)
         if(id.matches(Regex("[a-f0-9-]{36}"))){
             v.putExtra("id",id)

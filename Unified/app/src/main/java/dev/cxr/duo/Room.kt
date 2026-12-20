@@ -69,7 +69,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         reverse=p
         thread(name="DuoGuestServe"){runCatching{p.use{serve(it)}}}
     }
-    fun publish(uri:Uri,base:Int=film?.id ?: 0){
+    fun publish(uri:Uri,base:Int=film?.id ?: 0,libraryId:String="",resumeSec:Int?=null){
         check((host || guestEnabled) && connected)
         check(base==(film?.id ?: 0))
         val size=open(uri).use{
@@ -85,18 +85,27 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         val rawComments=key?.let{runCatching{
             cr.openInputStream(Uri.parse("content://dev.cxr.byp.banying.progress/dm/$key"))?.use{it.readNBytes(8388609)}
         }.onFailure{Log.w("Duo","comments unavailable",it)}.getOrNull()?.takeIf{it.size in 1..8388608}}
+        // Only the supplying headset knows its own catalog ID. Never send it to the peer.
+        val historyId=when{
+            uri.isShelfStream()->uri.pathSegments[1]
+            key!=null->libraryId.takeIf{it.startsWith(key) && it.length==36}?:key
+            else->dev.cxr.arc.localKey(uri)
+        }
+        val start=resumeSec?:if(key!=null)dev.cxr.byp.banying.Watch.latest(context,key)?.let{
+            it.optInt("sec").takeIf{sec->sec<it.optInt("total")*.98}
+        }?:0 else dev.cxr.arc.localResume(context,uri)
         val dm=dev.cxr.byp.banying.attachSubtitle(context,uri,rawComments)
         check(connected && !closed)
         if(!host)ensureReverse()
         synchronized(selection){
             check(!closed && base==(film?.id ?: 0) && pending==null)
-            val f=Film(base+1,size,dm?.size ?: 0,uri,dm)
+            val f=Film(base+1,size,dm?.size ?: 0,uri,dm,historyId,start.coerceIn(0,86400)*1000)
             if(host){
                 film=f
                 send("F ${f.id} $size ${f.dmSize}")
             }else{
                 pending=f
-                send("G ${f.id} $size ${f.dmSize}")
+                send("G ${f.id} $size ${f.dmSize} ${f.startMs}")
             }
         }
     }
@@ -105,7 +114,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         val a=s.split(' ')
         val id=a[1].toInt()
         if(id!=(film?.id ?: 0)+1)return@synchronized
-        val f=Film(id,a[2].toLong(),a[3].toInt())
+        val f=Film(id,a[2].toLong(),a[3].toInt(),startMs=a.getOrNull(4)?.toIntOrNull()?.coerceIn(0,86400000)?:0)
         require(f.size>0 && f.dmSize in 0..8388608 && media!=null)
         send("J $id")
         film=f

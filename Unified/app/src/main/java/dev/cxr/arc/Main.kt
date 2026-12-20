@@ -2,7 +2,6 @@ package dev.cxr.arc
 
 import android.media.MediaPlayer
 import android.util.Log
-import android.content.ContentValues
 import android.net.Uri
 import org.json.JSONArray
 import androidx.compose.foundation.layout.*
@@ -33,7 +32,6 @@ import com.pico.spatial.ui.platform.SpatialContainerRecenterListener
 import dev.cxr.arc.platform.LaunchActivity
 import kotlinx.coroutines.*
 
-private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
 private fun projectionPitch(sign:Float):Quat {
     val half=sign*6.2f*PI.toFloat()/360f
     return Quat(sin(half),0f,0f,cos(half))
@@ -100,8 +98,8 @@ fun Cinema() {
     }
     val panelWidth=LocalPhysicalLengthConverter.current.dpToLength(900.dp,LengthUnit.Meters)
     val oldZoom=listOf(82,100,125)[prefs.getInt("size",1).coerceIn(0,2)]
-    var zoom by remember { mutableIntStateOf(prefs.getInt("zoom",oldZoom).coerceIn(45,1000)) }
-    var distance by remember { mutableIntStateOf(prefs.getInt("distanceCm",300).coerceIn(160,5000)) }
+    var zoom by remember { mutableIntStateOf(prefs.getInt("zoom",oldZoom).coerceIn(45,10000)) }
+    var distance by remember { mutableIntStateOf(prefs.getInt("distanceCm",300).coerceIn(160,10000)) }
     var tilt by remember { mutableIntStateOf(prefs.getInt("tiltDeg",0).coerceIn(-45,60)) }
     var screenDrag by remember { mutableStateOf(false) }
     LaunchedEffect(zoom,distance,tilt,screenDrag){
@@ -392,17 +390,17 @@ fun Cinema() {
                 val next=when(speed){1f->1.25f;1.25f->1.5f;1.5f->2f;2f->.75f;else->1f}
                 runCatching { mp.playbackParams=mp.playbackParams.setSpeed(next);if(!playing) mp.pause();speed=next }
             }
-            "larger" -> zoom=(zoom+maxOf(5,zoom/25)).coerceAtMost(1000)
+            "larger" -> zoom=(zoom+maxOf(5,zoom/25)).coerceAtMost(10000)
             "smaller" -> zoom=(zoom-maxOf(5,zoom/25)).coerceAtLeast(45)
             "near" -> distance=(distance-maxOf(10,distance/25)).coerceAtLeast(160)
-            "far" -> distance=(distance+maxOf(10,distance/25)).coerceAtMost(5000)
+            "far" -> distance=(distance+maxOf(10,distance/25)).coerceAtMost(10000)
             "screenReset" -> {zoom=100;distance=300;tilt=0;rotateBy(0)}
             "tiltUp" -> tilt=(tilt+1).coerceAtMost(60)
             "tiltDown" -> tilt=(tilt-1).coerceAtLeast(-45)
             "screenDrag" -> screenDrag=true
             "screenRelease" -> screenDrag=false
-            else -> if(cmd.startsWith("zoom:")) zoom=cmd.substringAfter(':').toInt().coerceIn(45,1000)
-                    else if(cmd.startsWith("depth:")) distance=cmd.substringAfter(':').toInt().coerceIn(160,5000)
+            else -> if(cmd.startsWith("zoom:")) zoom=cmd.substringAfter(':').toInt().coerceIn(45,10000)
+                    else if(cmd.startsWith("depth:")) distance=cmd.substringAfter(':').toInt().coerceIn(160,10000)
                     else if(cmd.startsWith("tilt:")) tilt=cmd.substringAfter(':').toInt().coerceIn(-45,60)
                     else if(cmd.startsWith("curve")) curve=cmd.last().digitToInt()
         }
@@ -456,20 +454,13 @@ fun Cinema() {
     fun save(done:Boolean=false) {
         if(ended&&!done)return
         val id=progressId ?: return
-        if(!id.matches(Regex("([a-f0-9]{8}|[a-f0-9-]{36})(:test)?")))return
         if(!ready) return
         val total=(mp.duration+999)/1000
         val sec=if(done) total else mp.currentPosition/1000
         episodes[current].start=if(done) 0 else sec
         if(sec<=0||(!done && sec==lastSaved))return
         lastSaved=sec
-        writer.execute {
-            try {
-                val values=ContentValues().apply { put("id",id); put("sec",sec); put("total",total) }
-                val count=host.contentResolver.update(Uri.parse("content://dev.cxr.byp.banying.progress/history"),values,null,null)
-                Log.i("ArcCinema","progress updated=$count")
-            } catch(e:Exception) { Log.w("ArcCinema","progress unavailable",e) }
-        }
+        saveProgress(host,id,sec,total)
     }
     LaunchedEffect(playing,ready,ended,position,current,generation){
         if(ready&&!playing&&!ended){delay(250);save()}
@@ -548,7 +539,7 @@ fun Cinema() {
                             }
                         }.getOrNull()
                     }
-                    key to resume
+                    if(key==null) localKey(uri) to localResume(host,uri) else key to resume
                 }
                 progressId=result.first
                 if(item.start==0)item.start=result.second?:0

@@ -13,6 +13,28 @@ function fileId(p){
  const h=crypto.createHash('sha256').update('BanYing/folder/v1/'+key(p)).digest('hex')
  return [h.slice(0,8),h.slice(8,12),'5'+h.slice(13,16),'a'+h.slice(17,20),h.slice(20,32)].join('-')
 }
+// Count unique regular episodes before headset resume positions are merged.
+// The desktop summary can lag behind both episode history and recentplays.
+function desktopCounts(rows){
+ const seen=new Map(),available=new Map()
+ for(const x of rows){
+  if(x.plain||!x.aid||!(x.eid>0)||x.special)continue
+  if(!seen.has(x.aid)){seen.set(x.aid,new Set());available.set(x.aid,new Set())}
+  available.get(x.aid).add(x.eid)
+  x.desktopSeen=!!x.seenAt||Number(x.pos)>=.90
+  if(x.desktopSeen)seen.get(x.aid).add(x.eid)
+ }
+ for(const x of rows){
+  const episodes=seen.get(x.aid)
+  if(!episodes)continue
+  x.desktopSeen=!x.special&&episodes.has(x.eid)
+  const total=Math.max(x.episodeTotal||0,available.get(x.aid).size,Number(x.watched)||0)
+  x.episodeTotal=total
+  x.watched=Math.min(total,Math.max(Number(x.watched)||0,episodes.size))
+ }
+ return rows
+}
+
 async function collect(roots,library){
  const all=[],seen=new Set(),labels=new Set()
  if(!Array.isArray(roots))roots=[roots]
@@ -28,7 +50,7 @@ async function collect(roots,library){
  all.push(x)
  }
  }
- return all
+ return desktopCounts(all)
 }
 async function collectOne(root,library){
  if(!root||!path.isAbsolute(root))throw Error('Please select a folder')
@@ -53,7 +75,7 @@ async function collectOne(root,library){
  }
  return all
 }
-module.exports={allowed,collect}
+module.exports={allowed,collect,desktopCounts}
 
 // Only enumerate regular text subtitle files adjacent to an indexed movie.
 const subExt=/\.(ass|ssa|srt|vtt)$/i

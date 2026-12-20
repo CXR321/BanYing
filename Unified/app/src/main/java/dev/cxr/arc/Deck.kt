@@ -198,8 +198,8 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
         Pill("恢复默认"){act("screenReset")}
         Pill("完成",true){act("settings")}
     }
-    ScreenSlider("大小","$zoom%",zoom,45,1000,"缩小","放大","smaller","larger","zoom",act)
-    ScreenSlider("距离","%.2f 米".format(distance/100f),distance,160,5000,"拉近","拉远","near","far","depth",act)
+    ScreenSlider("大小","$zoom%",zoom,45,10000,"缩小","放大","smaller","larger","zoom",act)
+    ScreenSlider("距离","%.2f 米".format(distance/100f),distance,160,10000,"拉近","拉远","near","far","depth",act)
     ScreenSlider("俯仰","$tilt°",tilt,-45,60,"向下","向上","tiltDown","tiltUp","tilt",act)
     Row(verticalAlignment=Alignment.CenterVertically){
         Label("曲率  ")
