@@ -39,9 +39,10 @@ class LaunchActivity : SpatialLaunchActivity() {
         super.onRequestPermissionsResult(code,names,results)
         if(code==18 && results.firstOrNull()==android.content.pm.PackageManager.PERMISSION_GRANTED)dev.cxr.duo.Room.active?.mic=true
     }
-    override fun onResume(){super.onResume();onReturn?.invoke()}
+    override fun onResume(){super.onResume();session?.resumeStage();onReturn?.invoke()}
     override fun onPause() {
         onLeave?.invoke()
+        if(current===this)session?.suspendStage()
         super.onPause()
     }
     companion object { var current: LaunchActivity? = null }

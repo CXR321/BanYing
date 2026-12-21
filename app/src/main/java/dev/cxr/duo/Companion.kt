@@ -9,7 +9,6 @@ import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import kotlin.math.*
 
 private fun yaw(a:Float)=Quat(0f,sin(a/2),0f,cos(a/2))
-private fun pitch(a:Float)=Quat(sin(a/2),0f,0f,cos(a/2))
 
 private class Piece(val node:Entity,val tr:TransformComponent){
     private var shown=false
@@ -21,11 +20,8 @@ class Companion(private val room:Room){
     val grip=LaserGrip()
     val pinch=PinchPoint()
     var headUntil=0L
-    private lateinit var rest:Piece
-    private lateinit var point:Piece
     private lateinit var mine:Piece
     private lateinit var theirs:Piece
-    private val seat=Vector3(.84f,-.24f,-.29f)
     private var lastSent:Mark?=null
     private var sentAt=0L
     private var lastId=0
@@ -53,13 +49,8 @@ class Companion(private val room:Room){
             parent.addChild(e)
             return Piece(e,t)
         }
-        rest=piece("glove-rest")
-        point=piece("glove-aim")
         mine=piece("mark-self")
         theirs=piece("mark-friend")
-        rest.tr.setPosition(seat)
-        rest.tr.setQuaternion(yaw(.52f)*pitch(-.38f))
-        point.tr.setPosition(seat)
         built=true
         android.util.Log.i("DuoCinema","companion ready")
     }
@@ -67,8 +58,10 @@ class Companion(private val room:Room){
         val p=s.position(m)
         val a=s.angle(m)
         // Offset toward the viewer so the reticle clears both video and comments.
-        val scale=1f+depth/p.z
-        piece.tr.setPosition(Vector3(p.x*scale,p.y*scale,p.z+depth))
+        val offset=max(depth,-p.z*depth/3f)
+        val scale=1f+offset/p.z
+        piece.tr.setScaleVector(Vector3((-p.z/3f).coerceIn(.5f,34f)))
+        piece.tr.setPosition(Vector3(p.x*scale,p.y*scale,p.z+offset))
         piece.tr.setQuaternion(yaw(-a))
         piece.show(true)
     }
@@ -88,7 +81,7 @@ class Companion(private val room:Room){
         pinch.clear();headUntil=0;grip.update(false,false);smoothed=null;peer=null;lastPeer=null
         activeGrip=0
         transmit(lastId,null,elapsedRealtime())
-        if(built){mine.show(false);theirs.show(false);rest.show(false);point.show(false)}
+        if(built){mine.show(false);theirs.show(false)}
     }
     fun update(root:Entity,tracker:HMDTrackingProvider,controller:ControllerTrackingProvider,
                screen:CinemaSurface,id:Int,showFriend:Boolean,now:Long):Boolean{
@@ -118,19 +111,9 @@ class Companion(private val room:Room){
         val target=room.friendAim?.takeIf{showFriend && it.active(id,now)}?.mark
         val aim=if(target==null)null else peer?.eased(target,.48f)?:target
         peer=aim
-        // Suppress the entire glove if leaning brings it into the screen's sightline.
-        val edge=screen.rightEdge
-        val clear=showFriend && eye!=null && eye.x<.55f &&
-            (seat.x-eye.x-.19f)>max(0f,eye.z-seat.z+.19f)*max(0f,edge.x-eye.x)/
-                max(.1f,eye.z-edge.z)+.04f
-        rest.show(clear && aim==null)
-        point.show(clear && aim!=null)
         if(aim==null)theirs.show(false)
         else if(aim!=lastPeer || screen!==lastScreen){
             place(theirs,screen,aim,.019f)
-            val p=screen.position(aim)
-            val dx=p.x-seat.x;val dz=p.z-seat.z
-            point.tr.setQuaternion(yaw(atan2(-dx,-dz))*pitch(atan2(p.y-seat.y,hypot(dx,dz))))
         }
         lastPeer=aim;lastScreen=screen
         return pinch.held(now) || side!=0 || headUntil>now || (aim!=null && aim!=target)

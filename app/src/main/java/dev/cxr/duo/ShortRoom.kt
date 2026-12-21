@@ -29,7 +29,7 @@ class ShortRoom(private val code:String){
                 }
             }).build()
         private val rng=SecureRandom()
-        fun generate()=rng.nextInt(100000000).toString().padStart(8,'0')
+        fun generate()=rng.nextInt(10000).toString().padStart(4,'0')
         private const val flags=Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
     }
     private fun ByteArray.hex()=joinToString(""){"%02x".format(it)}
@@ -46,9 +46,9 @@ class ShortRoom(private val code:String){
         return if(encrypt)Base64.encodeToString(nonce+cipher.doFinal(bytes),flags)
             else String(cipher.doFinal(bytes,12,bytes.size-12),Charsets.UTF_8)
     }
-    private fun call(op:String,data:String?=null):String? {
+    private fun call(op:String,data:String?=null,hostKey:String=owner):String? {
         val payload=JSONObject().put("op",op).put("id",id).put("data",data)
-        if(op in listOf("create","poll","cancel"))payload.put("key",owner)
+        if(op in listOf("create","poll","cancel"))payload.put("key",hostKey)
         val bytes=payload.toString().toByteArray()
         val req=Request.Builder().url("https://tongying-duo.pages.dev/v1")
             .post(bytes.toRequestBody("application/json".toMediaType())).build()
@@ -62,17 +62,31 @@ class ShortRoom(private val code:String){
             }
         }
     }
-    fun host(room:Room,show:(String)->Unit):String{
+    var checkDigits=""
+        private set
+    private fun verifyPair(offer:String,answer:String){
+        val digest=MessageDigest.getInstance("SHA-256").digest((offer+"|"+answer).toByteArray())
+        checkDigits=((java.nio.ByteBuffer.wrap(digest).int and Int.MAX_VALUE)%10000).toString().padStart(4,'0')
+    }
+    fun host(room:Room,fixed:Boolean=false,show:(String)->Unit):String{
         val offer=room.prepareRtc()
         check(!room.closed)
         try{
+            if(fixed){
+                // Only revoke our own previous unanswered invite, e.g. after process death.
+                val prefs=room.context.getSharedPreferences("pendingInvites",0)
+                prefs.getString(id,null)?.let { call("cancel",hostKey=it) }
+                prefs.edit().putString(id,owner).commit()
+            }
             call("create",crypt("offer",offer,true))
             show(code)
+            val deadline=android.os.SystemClock.elapsedRealtime()+3_600_000L
             while(!room.closed){
+                if(android.os.SystemClock.elapsedRealtime()>=deadline)throw Failure("邀请已过期，请重新建房")
                 Thread.sleep(1800)
                 if(room.closed)break
-                val answer=call("poll")?:continue
-                return crypt("answer",answer,false)
+                val answer=try{call("poll")}catch(_:java.io.IOException){Thread.sleep(2000);continue}?:continue
+                return crypt("answer",answer,false).also{verifyPair(offer,it)}
             }
             error("cancelled")
         }finally{thread{runCatching{call("cancel")}}}
@@ -82,6 +96,7 @@ class ShortRoom(private val code:String){
         check(!room.closed)
         val answer=room.prepareRtc(offer)
         check(!room.closed)
+        verifyPair(offer,answer)
         call("answer",crypt("answer",answer,true))
     }
 }

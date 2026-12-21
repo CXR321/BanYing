@@ -75,29 +75,90 @@ class Link {
  volatile SSLServerSocket server;
  volatile boolean closed;
  volatile SSLSocket control,stream;
- final Object reader=new Object();
- // Host playback and the guest reader open distinct file descriptors.
- // Reuse recent 1 MiB blocks across them, never retain full films.
- private final android.util.LruCache<Long,byte[]> pages=new android.util.LruCache<>(16);
- private String pageFilm="";
- private SSLSocket pageSocket;
- byte[] block(String id,long offset)throws Exception{
- synchronized(reader){
- for(int attempt=0;attempt<2;attempt++){
- for(int wait=0;wait<60&&(stream==null||stream.isClosed());wait++)Thread.sleep(100);
- SSLSocket sock=stream;
- if(sock==null||sock.isClosed())throw new IOException("stream offline");
- if(pageSocket!=sock||!pageFilm.equals(id)){pages.evictAll();pageFilm=id;pageSocket=sock;}
- byte[] cached=pages.get(offset);if(cached!=null)return cached;
- try{
- sock.getOutputStream().write((new JSONObject().put("id",id).put("offset",offset)+"\n").getBytes("UTF-8"));
- DataInputStream in=new DataInputStream(sock.getInputStream());
- int n=in.readInt();if(n<=0||n>1048576)throw new IOException("invalid range");
- byte[] buf=new byte[n];in.readFully(buf);pages.put(offset,buf);return buf;
- }catch(Exception ex){sock.close();if(attempt==1)throw ex;}
- }
- throw new IOException("stream lost");
- }
+ // One request can be in flight on the ordered TLS channel. Fair locking
+ // gives a seek priority over another speculative fetch. Cache hits never wait on I/O.
+ private final java.util.concurrent.locks.ReentrantLock wire=new java.util.concurrent.locks.ReentrantLock(true);
+ private static final long PAGE=1048576L;
+ // Keep room for two readers and recent backward seeks. Allocate on demand,
+ // using less on headsets with a smaller app heap.
+ private static final int CACHE_PAGES=(int)Math.max(16L,Math.min(96L,Runtime.getRuntime().maxMemory()/PAGE*3/8));
+ private static final int AHEAD=CACHE_PAGES/3;
+ private static final int REFILL=Math.max(2,AHEAD*3/8);
+ private final android.util.LruCache<String,byte[]> pages=new android.util.LruCache<>(CACHE_PAGES);
+ final class Window {
+  final String id,prefix;
+  final long length;
+  volatile long cursor=-1;
+  private long epoch;
+  volatile boolean stopped;
+  private long target;
+  private boolean running;
+  Window(String id,long size){this.id=id;length=size;prefix=id+":"+size+":";}
+  synchronized void stop(){stopped=true;}
+  byte[] read(long offset)throws Exception{
+   long previous=cursor;
+   synchronized(this){if(offset!=previous+PAGE)epoch++;cursor=offset;}
+   byte[] buf=fetch(offset,false);
+   synchronized(this){
+    // Probe reads (header, index or first page after a seek) warm one page only.
+    long ahead=previous>=0&&offset==previous+PAGE?AHEAD:1;
+    if(offset!=previous+PAGE||previous<0||target-offset<=REFILL*PAGE)
+     target=Math.min(length,offset+ahead*PAGE+1);
+    if(!running&&!stopped&&offset+PAGE<target){
+     running=true;
+     pool.execute(this::fill);
+    }
+   }
+   return buf;
+  }
+  private void fill(){
+   long next=-1,seen=-1;
+   try{
+    while(!closed){
+     synchronized(this){
+      if(stopped){running=false;return;}
+      if(seen!=epoch||next<=cursor){seen=epoch;next=cursor+PAGE;}
+      if(next>=target){running=false;return;}
+     }
+     if(fetch(next,true)==null){next=-1;continue;}
+     next+=PAGE;
+    }
+   }catch(Exception e){Log.w("BanYing","read ahead paused: "+e.getClass().getSimpleName());}
+   synchronized(this){running=false;}
+  }
+  private byte[] fetch(long offset,boolean speculative)throws Exception{
+   String key=prefix+offset;
+   byte[] hit=pages.get(key);
+   if(hit!=null)return hit;
+   wire.lockInterruptibly();
+   try{
+    hit=pages.get(key);
+    if(hit!=null)return hit;
+    if(speculative&&(stopped||offset<=cursor||offset>cursor+AHEAD*PAGE))return null;
+    for(int attempt=0;attempt<3;attempt++){
+     if(!speculative)for(int wait=0;wait<60&&(stream==null||stream.isClosed());wait++)Thread.sleep(100);
+     SSLSocket sock=stream;
+     if(sock==null||sock.isClosed())throw new IOException("stream offline");
+     try{
+      long begin=android.os.SystemClock.elapsedRealtime();
+      sock.getOutputStream().write((new JSONObject().put("id",id).put("offset",offset)+"\n").getBytes("UTF-8"));
+      DataInputStream in=new DataInputStream(sock.getInputStream());
+      int n=in.readInt();
+      if(n<=0||n!=Math.min(PAGE,length-offset))throw new IOException("invalid range");
+      byte[] buf=new byte[n];in.readFully(buf);
+      if(stream==sock)pages.put(key,buf);
+      long elapsed=android.os.SystemClock.elapsedRealtime()-begin;
+      if(elapsed>250)Log.w("BanYing","slow block ms="+elapsed+" prefetch="+speculative);
+      return buf;
+     }catch(Exception e){
+      sock.close();
+      Log.w("BanYing","block interrupted at "+offset,e);
+      if(speculative||attempt==2)throw e;
+     }
+    }
+    throw new IOException("stream lost");
+   }finally{wire.unlock();}
+  }
  }
  String key;
  Link(Context a,String k){
@@ -112,7 +173,7 @@ class Link {
  km.init(store,password);
  ctx=SSLContext.getInstance("TLS");ctx.init(km.getKeyManagers(),null,null);}
  server=(SSLServerSocket)ctx.getServerSocketFactory().createServerSocket(38752);
- Log.i("BanYing","listening");
+ Log.i("BanYing","listening cacheMiB="+CACHE_PAGES+" aheadMiB="+AHEAD+" refillMiB="+REFILL);
  while(!closed){
  SSLSocket s=(SSLSocket)server.accept();
  if(sockets.size()>6){s.close();continue;}
@@ -147,7 +208,7 @@ class Link {
  if(!media&&!api&&!hello.equals(key+" file"))return;
  s.getOutputStream().write("{\"ready\":true}\n".getBytes());
  Log.i("BanYing",api?"api paired":media?"stream paired":"file paired");
- if(media){s.setSoTimeout(12000);stream=s;while(!closed&&stream==s&&!s.isClosed())Thread.sleep(500);return;}
+ if(media){s.setTcpNoDelay(true);s.setSoTimeout(4500);pages.evictAll();stream=s;while(!closed&&stream==s&&!s.isClosed())Thread.sleep(500);return;}
  if(api){
  s.setSoTimeout(48000);
  control=s;

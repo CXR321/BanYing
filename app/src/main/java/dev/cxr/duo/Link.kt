@@ -70,7 +70,7 @@ class Pipe(src:InputStream,sink:OutputStream,private val stop:()->Unit):Closeabl
     override fun close(){closed=true;runCatching{stop()}}
 }
 
-data class Film(val id:Int,val size:Long,val dmSize:Int,val uri:android.net.Uri?=null,val comments:ByteArray?=null)
+data class Film(val id:Int,val size:Long,val dmSize:Int,val uri:android.net.Uri?=null,val comments:ByteArray?=null,val progressId:String?=null,val startMs:Int=0)
 
 class RemoteMovie(private val room:Room,private val film:Film):android.media.MediaDataSource(){
     private val pageSize=256*1024

@@ -38,6 +38,9 @@ internal class RoomPlayer(private val context:Context):Playback{
     override fun pause(){soft?.pause()?:normal.pause()}
     override fun speed(value:Float){soft?.speed(value)?:normal.speed(value)}
     override fun seek(ms:Int){soft?.seek(ms.toLong())?:normal.seek(ms)}
+    val viaVlc get()=soft!=null
+    val canEnhance get()=soft?.canEnhance ?: normal.canEnhance
+    fun reroute(surface:Surface){soft?.reroute(surface) ?: normal.reroute(surface)}
     suspend fun open(surface:Surface,uri:Uri?,movie:RemoteMovie?,prepared:(Int,Int)->Unit,
         buffer:(Boolean)->Unit,ended:()->Unit,failed:(Exception)->Unit){
         val useSoftware=if(movie==null)needsSoftware(context,requireNotNull(uri))

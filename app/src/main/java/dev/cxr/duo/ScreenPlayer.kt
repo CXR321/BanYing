@@ -59,6 +59,11 @@ class ScreenPlayer(context:Context):Playback {
     override fun pause()=exo.pause()
     override fun speed(value:Float)=exo.setPlaybackSpeed(value)
     override fun seek(ms:Int)=exo.seekTo(ms.toLong())
+    val canEnhance get()=exo.videoFormat?.let{f->
+        val transfer=f.colorInfo?.colorTransfer
+        f.frameRate<=30.1f && transfer!=6 && transfer!=7
+    }==true
+    fun reroute(surface:Surface){exo.setVideoSurface(surface)}
     fun open(surface:Surface,uri:Uri?,movie:RemoteMovie?,prepared:(Int,Int)->Unit,
              buffer:(Boolean)->Unit,ended:()->Unit,failed:(Exception)->Unit){
         exo.setVideoSurface(surface)

@@ -31,18 +31,31 @@ class Timeline(data:JSONObject){
     private val alpha=data.getInt("opacity").coerceIn(0,100)*255/100
     private val duration=data.getInt("duration").coerceIn(2000,30000)
     private val cues=ArrayList<Cue>()
-    val count=data.getJSONArray("rows").length()
+    val count get()=cues.size
     init {
         val step=paint.textSize*1.2f
-        val lanes=arrayOfNulls<Cue>(((1080*(1-data.getInt("bottom").coerceIn(0,80)/100f)-12)/step).toInt().coerceAtLeast(1))
+        val lanes=arrayOfNulls<Cue>(((1080*0.22f-12)/step).toInt().coerceIn(1,4))
+        val recent=HashMap<String,Int>()
+        val active=java.util.PriorityQueue<Int>()
+        val clean=Regex("""[\s\p{P}\p{Cf}]+""")
         val rows=data.getJSONArray("rows")
-        for(i in 0 until count){
+        var left=0
+        var right=0
+        for(i in 0 until rows.length()){
             val row=rows.getJSONArray(i)
             val time=row.getInt(0)
             val mode=row.getString(1)
             val fixed=mode=="Top"||mode=="Bottom"
             val text=row.getString(3).take(300)
+            while(active.isNotEmpty() && active.peek()<=time)active.remove()
+            while(left<i && rows.getJSONArray(left).getInt(0)<time-4000)left++
+            while(right<rows.length() && rows.getJSONArray(right).getInt(0)<=time+4000)right++
+            val dense=right-left>7
+            if(dense && (active.size>=7 || time-(cues.lastOrNull()?.start?:-2000)<1050))continue
+            val key=java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFKC).lowercase().replace(clean,"").ifEmpty{text}
+            if(dense && time-(recent[key]?:-30000)<24000)continue
             val w=paint.measureText(text)
+            if(w>1650f)continue
             val lane=(if(mode=="Bottom")lanes.indices.reversed() else lanes.indices).firstOrNull{ n->
                 val before=lanes[n]
                 // Test spacing at entry and at the previous comment's exit.
@@ -51,10 +64,10 @@ class Timeline(data:JSONObject){
                     (before.end-time)*(1920f+w)/duration<1888f)
             } ?: continue
             val cue=Cue(time,time+(if(fixed)5000 else duration),text,row.getInt(2),10+lane*step-paint.ascent(),w,fixed)
-            cues.add(cue)
+            cues.add(cue);recent[key]=time;active.add(cue.end)
             lanes[lane]=cue
         }
-        Log.i("ArcCinema","comments loaded $count scheduled ${cues.size}")
+        Log.i("ArcCinema","comments loaded ${rows.length()} scheduled ${cues.size}")
     }
     fun draw(canvas:Canvas,ms:Int){
         var lo=0
@@ -78,14 +91,35 @@ class Timeline(data:JSONObject){
 
 // Both cinemas clear and submit a complete software canvas in one transaction.
 // A hardware canvas can flicker on the PICO transparent video texture.
-const val COMMENT_FRAME_MS=33L
+const val COMMENT_FRAME_MS=16L
+// Smooth coarse VLC timestamps only for drawing. Never change the room clock.
+class OverlayClock{
+    private var sample=-1
+    private var at=0L
+    private var offset=0f
+    fun position(raw:Int,playing:Boolean,rate:Float):Int{
+        val now=android.os.SystemClock.elapsedRealtime()
+        val age=now-at
+        if(!playing || sample<0 || abs(raw-sample)>650 || raw<sample){
+            sample=raw;at=now;offset=0f
+            return raw
+        }
+        val estimate=sample+min(age,420L)*rate+offset*(1-age/300f).coerceAtLeast(0f)
+        if(raw!=sample){
+            offset=(estimate-raw).coerceIn(-90f,90f)
+            sample=raw;at=now
+            return (raw+offset).toInt()
+        }
+        return estimate.toInt()
+    }
+}
 fun Timeline?.renderFrame(surface:android.view.Surface,ms:Int,sub:dev.cxr.byp.banying.CaptionTrack?=null){
     val canvas=surface.lockCanvas(null)
     try{
         canvas.drawColor(0,PorterDuff.Mode.CLEAR)
         canvas.scale(canvas.width/1920f,canvas.height/1080f)
         if(sub!=null){canvas.save();canvas.clipRect(0,0,1920,860)}
-        this?.draw(canvas,ms)
+        if(this!=null){sub?.maskTop(canvas,ms);draw(canvas,ms)}
         if(sub!=null){canvas.restore();sub.draw(canvas,ms)}
     }finally{surface.unlockCanvasAndPost(canvas)}
 }

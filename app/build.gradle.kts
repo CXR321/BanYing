@@ -7,18 +7,20 @@ plugins {
 android {
     namespace = "dev.cxr.duo"
     compileSdk = 35
+    packaging.jniLibs.pickFirsts += "**/libc++_shared.so"
 
     defaultConfig {
         applicationId = "dev.cxr.byp.banying"
         minSdk = 35
         targetSdk = 35
-        versionCode = 26
-        versionName = "3.8.1"
+        versionCode = 36
+        versionName = "3.8.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
     }
 
+    testBuildType = "preview"
     buildTypes {
         create("preview") {
             initWith(getByName("release"))
@@ -46,6 +48,7 @@ android {
 }
 
 dependencies {
+    implementation("io.github.peerless2012:ass-kt:0.5.1")
     if(file("libs/libvlc-all-3.6.5.aar").isFile) implementation(files("libs/libvlc-all-3.6.5.aar")) else implementation("org.videolan.android:libvlc-all:3.6.5@aar")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.media3:media3-exoplayer:1.8.0")
@@ -78,3 +81,6 @@ configurations.all {
 
 
 android.sourceSets.getByName("main").assets.srcDir("src/pointer/assets")
+// Optional private fixtures for on-device tests only.
+if(providers.gradleProperty("overlaySamples").isPresent)
+    android.sourceSets.getByName("androidTest").assets.srcDir("build/overlaySamples")

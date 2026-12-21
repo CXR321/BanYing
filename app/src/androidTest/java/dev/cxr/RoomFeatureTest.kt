@@ -1,0 +1,107 @@
+package dev.cxr
+import android.net.Uri
+import android.util.Base64
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.cxr.byp.banying.*
+import dev.cxr.duo.*
+import org.json.*
+import org.junit.Test
+import java.io.File
+import java.util.concurrent.FutureTask
+
+class RoomFeatureTest{
+    private val inst=InstrumentationRegistry.getInstrumentation()
+    @Test fun pausedQueue(){
+        val h=Room(inst.targetContext,true).listen()
+        val g=Room(inst.targetContext)
+        try{
+            g.join(h.invite)
+            Thread.sleep(500)
+            g.suspendStage()
+            repeat(200){i->
+                h.send("1:T 0 $i 0 0 1")
+                g.send("1:R 0")
+                Thread.sleep(10)
+            }
+            Thread.sleep(600)
+            g.resumeStage()
+            check(h.connected && g.connected)
+            check(g.nextControl()=="1:T 0 199 0 0 1" && g.nextControl()==null)
+            check(h.nextControl()=="1:R 0")
+        }finally{g.close();h.close()}
+    }
+    @Test fun sparse(){
+        val rows=JSONArray()
+        repeat(3){rows.put(JSONArray().put(it*500).put("Normal").put(0xffffff).put("test"))}
+        check(dev.cxr.arc.Timeline(JSONObject().put("rows",rows).put("font",40).put("opacity",90).put("duration",6000)).count==3)
+    }
+    @Test fun sharedAss(){
+        val script="""[Script Info]
+PlayResX: 1920
+PlayResY: 1080
+; editor path private
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,sans-serif,64,&H00FF00FF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,8,10,10,20,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:06.00,Default,,0,0,0,,{\kf50}Test"""
+        val sub=JSONObject().put("name","private/song.ass").put("content",Base64.encodeToString(script.toByteArray(),2))
+        val data=JSONObject(String(packSharedTrack(JSONObject().put("rows",JSONArray()),sub)!!)).getJSONObject("externalSub")
+        val decoded=String(Base64.decode(data.getString("content"),2))
+        check(!decoded.contains("private") && data.getString("name")=="song.ass" && "Style: Default" in decoded)
+        fun render(o:JSONObject):android.graphics.Bitmap{
+            val track=CaptionTrack("song.ass",o.getString("content"))
+            val b=android.graphics.Bitmap.createBitmap(1920,1080,android.graphics.Bitmap.Config.ARGB_8888)
+            try{
+                check(track.occupiesTop(1200))
+                val canvas=android.graphics.Canvas(b)
+                canvas.save()
+                track.maskTop(canvas,1200)
+                canvas.drawColor(android.graphics.Color.GREEN)
+                canvas.restore()
+                check(b.getPixel(50,45)!=0)
+                check((0..160).any{b.getPixel(960,it)==0})
+                b.eraseColor(0)
+                track.draw(canvas,1200)
+            }finally{track.close()}
+            return b
+        }
+        check(render(sub).sameAs(render(data)))
+    }
+    @Test fun localSrt(){
+        org.junit.Assume.assumeTrue(inst.context.assets.list("")!!.contains("dual.mkv"))
+        val f=File(inst.targetContext.cacheDir,"dual.mkv")
+        try{
+            inst.context.assets.open("dual.mkv").use{src->f.outputStream().use{src.copyTo(it)}}
+            val o=JSONObject().put("files",JSONArray())
+            LocalMkv.add(inst.targetContext,Uri.fromFile(f),"auto",o)
+            check(o.getJSONArray("files").length()==2)
+            val text=String(Base64.decode(o.getString("content"),2))
+            check(" --> " in text && text.length>5000)
+            CaptionTrack(o.getString("name"),o.getString("content")).close()
+        }finally{f.delete()}
+    }
+    @Test fun fromComputer(){
+        val id=InstrumentationRegistry.getArguments().getString("videoId")
+        org.junit.Assume.assumeNotNull(id)
+        val uri=Uri.parse("content://dev.cxr.byp.banying.progress/stream/$id/1")
+        val packet=checkNotNull(attachSubtitle(inst.targetContext,uri,null))
+        val sub=dev.cxr.arc.Timeline(JSONObject(String(packet))).sharedSubtitle!!
+        check(!sub.has("files") && sub.getString("name").contains("简体"))
+        CaptionTrack(sub.getString("name"),sub.getString("content")).close()
+    }
+    @Test fun shortCode(){
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("network")=="yes")
+        val code=ShortRoom.generate()
+        check(code.length==4)
+        val a=ShortRoom(code);val b=ShortRoom(code)
+        val host=Room(inst.targetContext,true);val guest=Room(inst.targetContext,false)
+        try{
+            val answer=FutureTask<String>{a.host(host){b.join(guest)}}
+            Thread(answer).start()
+            check(answer.get(55,java.util.concurrent.TimeUnit.SECONDS).isNotEmpty())
+            check(a.checkDigits.length==4 && a.checkDigits==b.checkDigits)
+        }finally{host.close();guest.close()}
+    }
+}

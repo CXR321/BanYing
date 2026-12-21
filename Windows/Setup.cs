@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 using Microsoft.Win32;
 using System.Collections.Generic;
 [assembly:AssemblyTitle("番映互联")]
-[assembly:AssemblyVersion("3.7.1.0")]
+[assembly:AssemblyVersion("3.8.7.0")]
 class Wizard:Form {
  static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BanYingConnect");
  static string work=Path.Combine(root,"work"), installed=Path.Combine(root,"BanYing.exe"), exe=Application.ExecutablePath;
@@ -36,6 +36,22 @@ class Wizard:Form {
   File.WriteAllText(Path.Combine(work,"pid"),p.Id.ToString());
   if(p.WaitForExit(1200))throw new Exception("服务启动失败，请检查端口 38761 是否已占用。");
  }
+ static string ProbeLibrary(){
+  try{
+   var pair=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(work,"peer.json")));
+   using(var client=new System.Net.WebClient()){
+    client.Proxy=null;client.Encoding=System.Text.Encoding.UTF8;
+    client.Headers["x-shelf"]=(string)pair["key"];
+    for(int i=0;i<30;i++){
+     System.Threading.Thread.Sleep(500);
+     var state=json.Deserialize<Dictionary<string,object>>(client.DownloadString("http://127.0.0.1:38761/state"));
+     if(!(bool)state["initializing"]&&(bool)state["online"])return "头显已连接。"+(string)state["libraryStatus"];
+     if(i==29)return (bool)state["online"]?"头显已连接，片库仍在扫描。":"配对已保存，头显尚未连上。请保持番映打开，检查网络隔离和防火墙设置。";
+    }
+   }
+  }catch{}
+  return "配对已保存，但未能读取互联状态。请检查本机 38761 端口是否被占用。";
+ }
  static void Extract(string dir){
   Directory.CreateDirectory(dir);
   using(var z=new ZipArchive(Assembly.GetExecutingAssembly().GetManifestResourceStream("payload"))){
@@ -49,7 +65,7 @@ class Wizard:Form {
   if(MessageBox.Show("停止后台互联并移除自动启动和配对？不会改动弹弹play和视频文件。","卸载番映互联",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
   Stop();using(var k=Registry.CurrentUser.CreateSubKey(runKey)){k.DeleteValue("BanYingConnect",false);}
   Registry.CurrentUser.DeleteSubKeyTree(appKey,false);
-  foreach(var name in new[]{"peer.json","peer.tmp","config.json","pid","history.json","library.json","snapshot.litedb","snapshot-log.litedb","library.tmp"})File.Delete(Path.Combine(work,name));
+  foreach(var name in new[]{"peer.json","peer.tmp","config.json","pid","history.json","written.json","write-queue.json","library.json","snapshot.litedb","snapshot-log.litedb","library.tmp"})File.Delete(Path.Combine(work,name));
   foreach(var f in Directory.GetFiles(work,"dm-*"))if(System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f),@"^dm-[0-9a-f-]{36}\.(json|stamp|tmp|in)$"))File.Delete(f);
   using(var z=new ZipArchive(Assembly.GetExecutingAssembly().GetManifestResourceStream("payload")))foreach(var e in z.Entries)File.Delete(Path.Combine(root,e.Name));
   MessageBox.Show("已移除服务。关闭后可删除 %LOCALAPPDATA%\\BanYingConnect 中剩余的安装程序。");
@@ -64,7 +80,7 @@ class Wizard:Form {
  }
  TextBox player=new TextBox(),ip=new TextBox();
  ListBox roots=new ListBox();
- Label status=new Label();Button apply=new Button();CheckBox auto=new CheckBox();
+ Label status=new Label();Button apply=new Button();CheckBox auto=new CheckBox(),sync=new CheckBox();
  bool busy;
  T Add<T>(T c,string text,int x,int y,int w,int h) where T:Control{
   c.Text=text;c.SetBounds(x,y,w,h);Controls.Add(c);return c;
@@ -88,8 +104,9 @@ class Wizard:Form {
   Add(new Button(),"移除",472,258,84,34).Click+=(s,e)=>{if(roots.SelectedIndex>=0)roots.Items.RemoveAt(roots.SelectedIndex);};
   Add(new Label(),"头显 IPv4 地址（选填，留空自动发现）",26,322,530,25);
   Add(ip,"",26,350,260,30);
-  Add(auto,"登录 Windows 后自动启动",26,392,500,32).Checked=true;
-  Add(status,"仅为当前用户安装。只读访问片库，不改写弹弹play 播放记录。",26,437,535,50);
+  Add(auto,"登录 Windows 后自动启动",26,385,500,28).Checked=true;
+  Add(sync,"同步新观看记录（后台重启可中断下载和做种，需远程访问）",26,415,538,28);
+  Add(status,"只为当前用户安装。未勾选同步时只读访问弹弹play。",26,448,535,42);
   Add(apply,"安装并连接",355,496,200,46).Click+=async(s,e)=>await Install();
   apply.BackColor=Color.FromArgb(255,191,206);apply.FlatStyle=FlatStyle.Flat;
   FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};
@@ -114,9 +131,11 @@ class Wizard:Form {
     if(!Directory.Exists(path))throw new Exception("目录不可用，请检查或移除 "+path);
     paths.Add(path);
    }
+   if(dir=="" && Process.GetProcessesByName("dandanplay").Length>0 &&
+      MessageBox.Show("没有识别到弹弹play 便携版目录。继续将只共享视频文件，不能读取番剧关联。继续安装吗？","番映互联",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
    if(paths.Count==0)throw new Exception("请选择要同步的视频目录。");
    if(address!=""&&!System.Text.RegularExpressions.Regex.IsMatch(address,@"^\d{1,3}(\.\d{1,3}){3}$"))throw new Exception("请填写局域网 IPv4 地址或留空。");
-   var cfg=json.Serialize(new{player=dir==""?"":Path.GetFullPath(dir),library=paths[0],libraries=paths.ToArray(),writeback=false});
+   var cfg=json.Serialize(new{player=dir==""?"":Path.GetFullPath(dir),library=paths[0],libraries=paths.ToArray(),writeback=sync.Checked && dir!="",idleRestart=sync.Checked,writebackSince=(long)(DateTime.UtcNow-new DateTime(1970,1,1)).TotalMilliseconds});
    busy=true;apply.Enabled=false;status.Text="正在准备运行环境…";
    restart=Worker()!=null;
    Stop();
@@ -137,11 +156,13 @@ class Wizard:Form {
     if(auto.Checked)k.SetValue("BanYingConnect",Quote(installed)+" /run");else k.DeleteValue("BanYingConnect",false);
    }
    using(var k=Registry.CurrentUser.CreateSubKey(appKey)){
-    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.7.1");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
+    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.8.7");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
    }
    await Task.Run(()=>Start());
-   restart=false;busy=false;
-   MessageBox.Show("配对成功。后台服务已启动，请打开番映等待首次片库同步。","番映互联");
+   restart=false;status.Text="已保存配对，正在检查头显和片库…";
+   string report=await Task.Run(()=>ProbeLibrary());
+   busy=false;
+   MessageBox.Show(report,"番映互联");
    Close();
   }catch(Exception e){status.Text=e.Message;if(restart)try{Start();}catch{}}
   finally{busy=false;apply.Enabled=true;}

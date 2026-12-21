@@ -1,4 +1,4 @@
-$ErrorActionPreference="Stop"
+﻿$ErrorActionPreference="Stop"
 $PSNativeCommandUseErrorActionPreference=$true
 Push-Location $PSScriptRoot
 try{
@@ -8,9 +8,9 @@ try{
  $node=(Get-Command node.exe).Source
  Copy-Item $node "$stage/node.exe"
  Copy-Item (Join-Path (Split-Path $node) LICENSE) "$stage/Node-LICENSE.txt"
- Get-ChildItem -File -Path *.cjs,index.ps1,comments.ps1 | Copy-Item -Destination $stage
+ Get-ChildItem -File -Path *.cjs,index.ps1,comments.ps1,writeback.ps1 | Copy-Item -Destination $stage
  $payload="$stage/portable.zip"
- $allowed=@('folders.cjs','bridge.cjs','history.cjs','link.cjs','comments.ps1','index.ps1','node.exe','Node-LICENSE.txt','pair.cjs')
+ $allowed=@('folders.cjs','bridge.cjs','history.cjs','link.cjs','comments.ps1','index.ps1','writeback.ps1','player.cjs','node.exe','Node-LICENSE.txt','pair.cjs')
  $stream=[IO.File]::Open($payload,'Create')
  $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create)
  try{
