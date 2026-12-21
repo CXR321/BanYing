@@ -334,10 +334,13 @@ fun Cinema() {
             finally{opening=false}
         }
     }
+    val anime=remember(mp){dev.cxr.arc.AnimeMode(host,mp::reroute){playbackSurface=it}}
+    LaunchedEffect(playing){anime.playback(playing)}
     fun act(cmd:String){
         stamp++
         visible=true
         when(cmd){
+            "anime" -> anime.toggle()
             "play" -> if(ready)sync.command(if(sync.wanted)"P 0" else "P 1")
             "away" -> host.leaveForPicker("away")
             "exit" -> host.leaveRoom()
@@ -450,7 +453,7 @@ fun Cinema() {
         onDispose {
             checkpoint()
             host.onLeave=null;host.onReturn=null;host.command=null
-            mp.release()
+            mp.release();anime.reset(dispose=true);texture?.close()
             stream?.close()
         }
     }
@@ -467,6 +470,7 @@ fun Cinema() {
                     aspect=w.toFloat()/h
                 }
                 duration=mp.duration;status="";ready=true
+                anime.prepared(film,tex,surface,w,h,mp.canEnhance,mp.viaVlc)
                 sync.loaded()
                 Log.i("DuoCinema","prepared ${w}x${h}")
             },buffer=sync::buffer,ended={
@@ -497,7 +501,7 @@ fun Cinema() {
                 ready=false;playing=false;status="加载影片…"
                 position=0;duration=0;playlist=false;visible=true;settings=false;stamp++
                 stream?.close();stream=null
-                mp.reset()
+                mp.reset();anime.reset()
                 current=next
             }
             if(room.pickerMessage.isNotBlank()){
@@ -596,7 +600,7 @@ fun Cinema() {
         }
         AttachmentPanel("remote") {
             if(browsing && !room.closed) LibraryPanel(items,shelfAvailable,status,mic,{action(it)},{publish(it.uri)})
-            else Deck(shift.moving,title,side.captions.visible,visible,playing,position,duration,status,
+            else Deck(anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,visible,playing,position,duration,status,
                 zoom,distance,tilt,trim,curve,headSeconds,showFriend,mic,settings,canPick,environment,dmOn,timeline!=null,!ready && !empty && status.contains("失败"),{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->
@@ -640,7 +644,8 @@ fun Cinema() {
             group.addChild(it)
             remote=it
         }
-        val tex=SurfaceRenderTexture(1920,1080,3)
+        // PICO releases local textures on unbind. Keep the decoder target for A/B switching.
+        val tex=SurfaceRenderTexture(1920,1080,3).apply{toGlobal()}
         video.getVideoMaterial().bindSurfaceRenderTexture(tex)
         texture=tex
         try{

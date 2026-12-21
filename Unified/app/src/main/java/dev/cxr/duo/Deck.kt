@@ -31,7 +31,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
         Label(s,if(on) ink else pale)
     }
 }
-@Composable fun Deck(moving:Boolean,title:String,subOn:Boolean, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
+@Composable fun Deck(animeLabel:String,viaVlc:Boolean,moving:Boolean,title:String,subOn:Boolean, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
     zoom:Int,distance:Int,tilt:Int,trim:Int, curve:Int, headSeconds:Int, showFriend:Boolean, mic:Boolean, settings:Boolean, canPick:Boolean,environment:Int,dmOn:Boolean,hasDm:Boolean,retry:Boolean,
     act:(String)->Unit, seek:(Float)->Unit){
     var more by remember(visible,settings,title){ mutableStateOf(false) }
@@ -94,6 +94,10 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 Pill("+10 秒"){act("forward")}
                 Spacer(Modifier.weight(1f))
                 Pill(if(headSeconds>0)"停止指示" else "指示 8s",headSeconds>0){act("point")}
+                Column(horizontalAlignment=Alignment.CenterHorizontally){
+                    Pill(animeLabel,animeLabel=="超分 4K"){act("anime")}
+                    if(viaVlc)Label("VLC 软解",Color(0xffffcc93),14)
+                }
                 Pill("更多",more){more=!more;act("tools")}
             }
             if(more){

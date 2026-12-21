@@ -47,12 +47,31 @@ internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor){
     val duration get()=player.length.coerceAtLeast(0).toInt()
     var width=0
     var height=0
+    var canEnhance=false
+        private set
+    private var current:Surface?=null
+    fun reroute(surface:Surface){
+        check(!released && surface.isValid)
+        if(current===surface)return
+        val out=player.vlcVout
+        val track=if(current!=null)player.videoTrack else -1
+        val resume=if(current!=null)position else -1
+        if(current!=null)out.detachViews()
+        current=null
+        out.setVideoSurface(surface,null)
+        out.setWindowSize(width.takeIf{it>0}?:1920,height.takeIf{it>0}?:1080)
+        out.attachViews()
+        current=surface
+        if(resume>=0){
+            Log.i("BanVideo","switch video track=$track resume=$resume playing=$playing")
+            if(track>=0)player.setVideoTrack(track) else player.setVideoTrackEnabled(true)
+            seek(resume.toLong())
+        }
+    }
     fun open(surface:Surface,ready:()->Unit,ended:()->Unit,failed:()->Unit,room:Boolean=false,buffer:(Boolean)->Unit={}){
         if(room)player.volume=0
         val out=player.vlcVout
-        out.setVideoSurface(surface,null)
-        out.setWindowSize(1920,1080)
-        out.attachViews()
+        reroute(surface)
         player.setEventListener{event->
             if(!released)when(event.type){
                 Vlc.Event.Playing,Vlc.Event.Vout,Vlc.Event.LengthChanged,Vlc.Event.TimeChanged->{
@@ -60,6 +79,7 @@ internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor){
                         val video=player.currentVideoTrack
                         if(video!=null && video.width>0 && video.height>0){
                             width=video.width;height=video.height
+                            canEnhance=video.frameRateDen<=0 || video.frameRateNum<=30L*video.frameRateDen
                             out.setWindowSize(width,height)
                             started=true
                             Log.i("BanVideo","software video ${width}x$height duration=$duration")
@@ -119,6 +139,13 @@ internal class CinemaPlayer {
         val alt=soft
         if(alt==null)system.seekTo(ms,mode) else {alt.seek(ms);seeked?.invoke(this)}
     }
+    val viaVlc get()=soft!=null
+    val canEnhance get()=soft?.canEnhance ?: runCatching {
+        val f=system.trackInfo.firstOrNull{it.trackType==MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_VIDEO}?.format
+        val transfer=f?.getInteger(android.media.MediaFormat.KEY_COLOR_TRANSFER,0)
+        transfer!=6 && transfer!=7 && (f?.getInteger(android.media.MediaFormat.KEY_FRAME_RATE,0)?:0)<=30
+    }.getOrDefault(false)
+    fun reroute(value:Surface){soft?.reroute(value) ?: system.setSurface(value)}
     fun setSurface(value:Surface?){surface=checkNotNull(value)}
     suspend fun setDataSource(context:Context,uri:Uri){
         ctx=context;source=uri

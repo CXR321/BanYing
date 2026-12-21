@@ -2,7 +2,7 @@
 
 把 Windows 上的弹弹play 动画片库带进 PICO Space Pro，按季度找番，在沉浸曲幕上接着看。一个人可以直接播放头显文件，两个人可以先进房间，再轮流从各自的片库投屏。**只看头显视频或接收朋友的投屏，装一个 APK 就够了。**
 
-**[下载头显版 APK](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk)**　·　[下载 Windows 互联服务](https://github.com/CXR321/BanYing/releases/latest/download/BanYing-Setup-x64.exe)　·　[版本记录](https://github.com/CXR321/BanYing/releases)　·　[Agent 下载与校验](#agent-download)
+**[下载头显版 APK](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk)**　·　[下载 Windows 互联服务](https://github.com/CXR321/BanYing/releases/latest/download/BanYing-Setup-x64.exe)　·　[超分实机对比](#sr-demo)　·　[版本记录](https://github.com/CXR321/BanYing/releases)　·　[Agent 下载与校验](#agent-download)
 
 | 我想做什么 | 需要安装 | 从这里开始 |
 | --- | --- | --- |
@@ -17,7 +17,7 @@
 
 用头显浏览器下载上面的 [BanYing.apk](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk)，下载完成后打开文件，按系统提示安装。启动「番映」即可选片。没有电脑、没有弹弹play 账号也能使用。
 
-**从公开版升级**　从 3.8.7 升级到 3.8.8 只需更新头显 APK。Windows 互联服务沿用 3.8.7。APK 已内置同一份电脑安装包。开发预览版签名不同，请勿直接卸载，以免丢失应用数据。
+**从公开版升级**　从 3.8.7 或 3.8.8 升级到 3.8.9 只需更新头显 APK。Windows 互联服务沿用 3.8.7。APK 已内置同一份电脑安装包。开发预览版签名不同，请勿直接卸载，以免丢失应用数据。
 
 ## 找片和选集
 
@@ -32,6 +32,33 @@
 - **搜索**　支持片名、弹弹play 别名、文件名和文件夹。电脑上的视频需要放在已共享的目录中。
 
 正片进度按话数去重，看完当前全部正片后显示「11/11 ✓」等标记。弹幕稀疏时跳过额外精简，仍遵守屏蔽和防重叠规则。顶部 ASS 字幕仅遮住附近的弹幕。
+
+## 动画超分
+
+播放 1920 × 1080 SDR 动画时点播放栏的「超分 关」，出现「超分 4K」表示已将 3840 × 2160 视频输出绑定到曲幕。默认关闭，记住本机选择。建议播放时打开，再暂停切换比较同一帧。首次在暂停中开启时，可能需要继续播放才有新帧。暂停中关闭时使用同一解码帧的普通放大，继续播放后恢复解码器直接输出。
+
+这一版使用 [Anime4K CNN x2 S](https://github.com/bloc97/Anime4K/blob/7684e9586f8dcc738af08a1cdceb024cc184f426/glsl/Upscale/Anime4K_Upscale_CNN_x2_S.glsl)（MIT，授权文本随着色器打包），在头显 GPU 上处理视频。单人和双人各自选择，不重新编码文件或增加房间视频带宽。独立字幕、弹幕和指示点走原有图层，压制在视频里的文字随画面处理。
+
+适合 24–30 fps 片源。单人影院和双人房间均支持 H.264 Hi10P，使用软件解码时开关下方会显示「VLC 软解」。播放中开关超分时，VLC 需要重新连接画面并定位到当前进度，可能短暂停顿。软解叠加超分会增加负载和耗电，持续卡顿时建议关闭超分。其他分辨率、已识别的 HDR 或高帧率视频保留原画。
+
+<a id="sr-demo"></a>
+### PICO Space Pro 实机对比
+
+每组左右两张来自同一暂停帧，均截自 3840 × 2160 视频输出层。上方是画面局部，下方把眼部按最近邻放大 3 倍，方便观察睫毛和发丝边缘。点击图片可查看 PNG 原图。两组片源不同，请在同一行内比较开关效果。
+
+**系统解码 · 1080p**
+
+| 普通放大 | Anime4K 超分 |
+| :---: | :---: |
+| ![系统解码普通放大](docs/sr/system-original.png) | ![系统解码开启超分](docs/sr/system-enhanced.png) |
+
+**VLC 软件解码 · 《CLANNAD》H.264 Hi10P 1080p**
+
+| 普通放大 | Anime4K 超分 |
+| :---: | :---: |
+| ![VLC 软解普通放大](docs/sr/vlc-original.png) | ![VLC 软解开启超分](docs/sr/vlc-enhanced.png) |
+
+截图用于展示视频处理效果，实际佩戴观感也受银幕大小、距离和系统合成影响。
 
 ## 用手柄调银幕
 

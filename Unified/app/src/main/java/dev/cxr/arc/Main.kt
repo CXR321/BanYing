@@ -325,7 +325,7 @@ fun Cinema() {
         // Enlarge the 16 m backdrop with the screen, including its corners.
         hall?.room?.components?.get(TransformComponent::class.java)?.setScaleVector(Vector3(maxOf(1f,(distance+zoom*3f)/1350f)))
     }
-    LaunchedEffect(hall,environment,current,playing,ready,generation){
+    LaunchedEffect(hall,environment,current,playing,ready,generation,playbackSurface){
         val h=hall ?: return@LaunchedEffect
         h.room.enabled=environment!=2
         if(environment!=0)h.light(FloatArray(3),1f)
@@ -342,10 +342,17 @@ fun Cinema() {
         mp.seekTo(position.toLong(),MediaPlayer.SEEK_CLOSEST)
         stamp++
     }
+    val anime=remember(mp){dev.cxr.arc.AnimeMode(host,mp::reroute){playbackSurface=it}}
+    DisposableEffect(playbackSurface){
+        host.videoOutput=playbackSurface
+        onDispose{host.videoOutput=null}
+    }
+    LaunchedEffect(playing){anime.playback(playing)}
     fun act(cmd:String){
         stamp++
         visible=true
         when(cmd){
+            "anime" -> anime.toggle()
             "subToggle" -> side.captions.toggle()
             "subtitles" -> {sideOpen=true;settings=false;side.openCaptions()}
             "dm" -> {dmOn=!dmOn;Log.i("ArcCinema","comments enabled=$dmOn");prefs.edit().putBoolean("dm",dmOn).apply()}
@@ -480,7 +487,7 @@ fun Cinema() {
         saveBeforeSwitch()
         browsing=false;resumeOnCancel=false
         ready=false;playing=false;ended=false;position=0;duration=0
-        mp.reset()
+        mp.reset();anime.reset()
         episodes=items
         current=startIndex.coerceIn(items.indices)
         generation++;visible=true;settings=false;playlist=false;stamp++;status="加载中"
@@ -505,7 +512,7 @@ fun Cinema() {
             host.onFolder=null
             host.onFile=null
             saveBeforeSwitch()
-            mp.release()
+            mp.release();anime.reset(dispose=true);texture?.close()
         }
     }
     fun select(i:Int){
@@ -513,7 +520,7 @@ fun Cinema() {
         if(i !in episodes.indices || i==current)return
         save()
         ready=false;playing=false;ended=false;position=0;duration=0;status="加载中"
-        mp.reset()
+        mp.reset();anime.reset()
         current=i
         stamp++
     }
@@ -555,7 +562,7 @@ fun Cinema() {
                 if(item.start==0)item.start=result.second?:0
                 Log.i("ArcCinema","local history matched=${progressId!=null} resume=${item.start}")
             }
-            val output=tex.acquireSurface()
+            val output=checkNotNull(tex.acquireSurface())
             playbackSurface=output
             mp.setSurface(output)
             mp.setDataSource(host,uri)
@@ -564,6 +571,7 @@ fun Cinema() {
                     aspect=it.videoWidth.toFloat()/it.videoHeight
                 }
                 duration=it.duration;status="";ready=true
+                anime.prepared(film,tex,output,it.videoWidth,it.videoHeight,it.canEnhance,it.viaVlc)
                 val start=episodes[current].start*1000
                 if(start in 1 until it.duration){
                     position=start
@@ -649,7 +657,7 @@ fun Cinema() {
                 }
             }){i->
                 local?.getOrNull(i)?.let{ loadQueue(listOf(it),0) }
-            } else Deck(shift.moving,title,side.captions.visible,dmKey!=null,dmOn,dmLabel,visible,playing,position,duration,status,
+            } else Deck(anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,dmKey!=null,dmOn,dmLabel,visible,playing,position,duration,status,
                 zoom,distance,tilt,curve,speed,settings,playlist,autoplay,environment,current,trim,episodes.map{it.title},::select,{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->
@@ -694,7 +702,8 @@ fun Cinema() {
             group.addChild(it)
             remote=it
         }
-        val tex=SurfaceRenderTexture(1920,1080,3)
+        // PICO releases local textures on unbind. Keep the decoder target for A/B switching.
+        val tex=SurfaceRenderTexture(1920,1080,3).apply{toGlobal()}
         video.getVideoMaterial().bindSurfaceRenderTexture(tex)
         texture=tex
         try{

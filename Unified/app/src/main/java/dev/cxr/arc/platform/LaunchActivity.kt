@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.pico.spatial.ui.platform.stub.SpatialLaunchActivity
 
 class LaunchActivity : SpatialLaunchActivity() {
+    internal var videoOutput:android.view.Surface?=null
     var sideLibrary:dev.cxr.byp.banying.LibraryWindow?=null
     override fun onActivityResult(code:Int,result:Int,data:android.content.Intent?){
         super.onActivityResult(code,result,data)
