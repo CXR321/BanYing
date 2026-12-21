@@ -2,7 +2,7 @@
 
 把 Windows 上的弹弹play 动画片库带进 PICO Space Pro，按季度找番，在沉浸曲幕上接着看。一个人可以直接播放头显文件，两个人可以先进房间，再轮流从各自的片库投屏。**只看头显视频或接收朋友的投屏，装一个 APK 就够了。**
 
-**[下载头显版 APK](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk)**　·　[下载 Windows 互联服务](https://github.com/CXR321/BanYing/releases/latest/download/BanYing-Setup-x64.exe)　·　[超分实机对比](#sr-demo)　·　[版本记录](https://github.com/CXR321/BanYing/releases)　·　[Agent 下载与校验](#agent-download)
+**[下载头显版 APK](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk)**　·　[下载 Windows 互联服务](https://github.com/CXR321/BanYing/releases/latest/download/BanYing-Setup-x64.exe)　·　[拖动对比超分效果 ↗](https://cxr321.github.io/BanYing/)　·　[版本记录](https://github.com/CXR321/BanYing/releases)　·　[Agent 下载与校验](#agent-download)
 
 | 我想做什么 | 需要安装 | 从这里开始 |
 | --- | --- | --- |
@@ -42,23 +42,11 @@
 适合 24–30 fps 片源。单人影院和双人房间均支持 H.264 Hi10P，使用软件解码时开关下方会显示「VLC 软解」。播放中开关超分时，VLC 需要重新连接画面并定位到当前进度，可能短暂停顿。软解叠加超分会增加负载和耗电，持续卡顿时建议关闭超分。其他分辨率、已识别的 HDR 或高帧率视频保留原画。
 
 <a id="sr-demo"></a>
-### PICO Space Pro 实机对比
+### [打开 4K 超分交互对比 ↗](https://cxr321.github.io/BanYing/)
 
-每组左右两张来自同一暂停帧，均截自 3840 × 2160 视频输出层。上方是画面局部，下方把眼部按最近邻放大 3 倍，方便观察睫毛和发丝边缘。点击图片可查看 PNG 原图。两组片源不同，请在同一行内比较开关效果。
+[系统解码](https://cxr321.github.io/BanYing/#system)　·　[VLC 软解《CLANNAD》](https://cxr321.github.io/BanYing/#vlc)
 
-**系统解码 · 1080p**
-
-| 普通放大 | Anime4K 超分 |
-| :---: | :---: |
-| ![系统解码普通放大](docs/sr/system-original.png) | ![系统解码开启超分](docs/sr/system-enhanced.png) |
-
-**VLC 软件解码 · 《CLANNAD》H.264 Hi10P 1080p**
-
-| 普通放大 | Anime4K 超分 |
-| :---: | :---: |
-| ![VLC 软解普通放大](docs/sr/vlc-original.png) | ![VLC 软解开启超分](docs/sr/vlc-enhanced.png) |
-
-截图用于展示视频处理效果，实际佩戴观感也受银幕大小、距离和系统合成影响。
+在同一暂停帧上左右拖动分界线，左侧为普通放大，右侧为 Anime4K 超分。可切换全画面、人物局部和眼部线条。两侧均取自 PICO Space Pro 的 3840 × 2160 视频输出层。
 
 ## 用手柄调银幕
 
