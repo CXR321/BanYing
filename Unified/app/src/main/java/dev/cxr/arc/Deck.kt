@@ -67,7 +67,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 
-@Composable fun Deck(title:String,subOn:Boolean, hasDm:Boolean, dmOn:Boolean, dmLabel:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
+@Composable fun Deck(moving:Boolean,title:String,subOn:Boolean, hasDm:Boolean, dmOn:Boolean, dmLabel:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
     zoom:Int, distance:Int, tilt:Int, curve:Int, speed:Float, settings:Boolean, playlist:Boolean, autoplay:Boolean, environment:Int,current:Int,trim:Int,
     titles:List<String>, select:(Int)->Unit,act:(String)->Unit, seek:(Float)->Unit){
     var browse by remember(current,playlist){ mutableIntStateOf(current) }
@@ -83,6 +83,10 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
             .background(Brush.verticalGradient(listOf(Color(0xe3242430),Color(0xe011131d))))
             .border(1.dp,Color(0x35ffffff),RoundedCornerShape(40.dp)).padding(24.dp,14.dp),
             horizontalAlignment=Alignment.CenterHorizontally){
+            if(settings && moving){
+                dev.cxr.arc.MoveControls(act)
+                return@Column
+            }
             if(settings){
                 ScreenSettings(zoom,distance,tilt,curve,environment,trim,null,act)
                 return@Column
@@ -114,7 +118,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
             }
             Row(verticalAlignment=Alignment.CenterVertically){
                 Pill("银幕"){act("settings")}
-                Pill("2 秒居中"){act("timer")}
+                Pill("移动银幕"){act("move")}
                 Spacer(Modifier.weight(1f))
                 Pill("−10 秒"){act("back")}
                 Box(Modifier.padding(horizontal=8.dp).size(58.dp).clip(RoundedCornerShape(50))
@@ -200,10 +204,19 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 
+@Composable internal fun MoveControls(act:(String)->Unit){
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+        Label("移动银幕",mint,22)
+        Label("推摇杆微调，或按住扳机、捏住银幕拖动",pale,17,Modifier.weight(1f).padding(start=16.dp))
+        Pill("位置归零"){act("positionReset")}
+        Pill("完成",true){act("move")}
+    }
+}
+
 @Composable internal fun ScreenSettings(zoom:Int,distance:Int,tilt:Int,curve:Int,environment:Int,trim:Int,friend:Boolean?,act:(String)->Unit){
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
         Label("银幕",mint,24)
-        Label("拖动调大小和远近 · 松开 B / Y 对准正前方",pale,16,Modifier.weight(1f).padding(start=18.dp))
+        Label("拖动调大小和远近 · B / Y 移动银幕",pale,16,Modifier.weight(1f).padding(start=18.dp))
         Pill("恢复默认"){act("screenReset")}
         Pill("完成",true){act("settings")}
     }
@@ -217,7 +230,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
     Spacer(Modifier.height(2.dp))
     Row(verticalAlignment=Alignment.CenterVertically){
-        Pill("2 秒居中"){act("timer")}
+        Pill("移动银幕"){act("move")}
         Pill("左转 1°"){act("left")}
         Pill("${trim}° 归零"){act("level")}
         Pill("右转 1°"){act("right")}

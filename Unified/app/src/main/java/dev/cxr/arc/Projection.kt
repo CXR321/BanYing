@@ -6,7 +6,7 @@ import com.pico.spatial.core.math.Vector3
 import kotlin.math.*
 
 @Composable
-internal fun Projection(transform:TransformComponent?,dmTransform:TransformComponent?,hit:Entity,
+internal fun Projection(carrier:Entity,shift:ScreenShift,transform:TransformComponent?,dmTransform:TransformComponent?,hit:Entity,
     remote:Entity?,zoom:Int,distance:Int,aspect:Float,curve:Int,panelWidth:Float,
     empty:Boolean,browsing:Boolean,settings:Boolean,screenDrag:Boolean){
     // Match screens.cjs: a 64° mesh at 3 m. Scale all three axes about
@@ -20,6 +20,26 @@ internal fun Projection(transform:TransformComponent?,dmTransform:TransformCompo
     val halfWidth=(if(arc==0.0)3*tan(half) else radius*arc).toFloat()*scale
     val edgeDepth=(depth-sag).coerceAtLeast(.5f)
     val slope=halfWidth/(aspect*edgeDepth)
+    LaunchedEffect(shift.moving){
+        if(shift.moving){
+            var last=withFrameNanos{it}
+            while(true){
+                val now=withFrameNanos{it}
+                shift.step((now-last)*1e-9f)
+                last=now
+            }
+        }
+    }
+    // Position changes never resize the video, redraw captions or rebuild the mesh.
+    LaunchedEffect(carrier,transform,depth,settings){
+        val tr=carrier.components[TransformComponent::class.java] ?: return@LaunchedEffect
+        val input=hit.components[TransformComponent::class.java] ?: return@LaunchedEffect
+        val z=if(settings)1.5f else depth+.1f
+        snapshotFlow { shift.x to shift.y }.collect { (x,y) ->
+            tr.setPosition(Vector3(depth*x,depth*y,0f))
+            input.setPosition(Vector3(x*z,y*z,-z))
+        }
+    }
     LaunchedEffect(transform,dmTransform,scale,depth,aspect,curve,settings){
         val xyz=Vector3(scale,scale*16f/(9f*aspect),scale)
         transform?.apply{setPosition(Vector3(0f,0f,-depth));setScaleVector(xyz)}
@@ -27,7 +47,6 @@ internal fun Projection(transform:TransformComponent?,dmTransform:TransformCompo
         hit.components[TransformComponent::class.java]?.apply{
             val z=if(settings)1.5f else depth+.1f
             val x=if(arc==0.0)halfWidth else (radius*sin(arc)).toFloat()*scale
-            setPosition(Vector3(0f,0f,-z))
             setScaleVector(Vector3(2.06f*x*z/(edgeDepth*5.8f),2.06f*slope*z/3.6f,1f))
         }
     }

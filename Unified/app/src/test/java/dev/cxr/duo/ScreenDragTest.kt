@@ -4,6 +4,30 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class ScreenDragTest {
+    @Test fun translateWithoutSnapping(){
+        val s=ScreenShift(.13f,-.05f)
+        s.drag(1,.4f,.2f)
+        s.drag(2,.9f,.9f)
+        assertEquals(.13f,s.x,.0001f)
+        s.drag(1,.1f,.5f)
+        assertEquals(-.07f,s.x,.0001f)
+        assertEquals(.15f,s.y,.0001f)
+        s.release()
+        s.sticks(.1f,.1f,0f,0f)
+        s.step(.02f)
+        assertEquals(.15f,s.y,.0001f)
+        s.sticks(0f,0f,1f,-1f)
+        s.step(.02f)
+        assertTrue(s.x>-.07f && s.y<.15f)
+        s.drag(5,0f,0f)
+        s.drag(5,30f,-10f)
+        assertEquals(.85f,s.x,.0001f)
+        assertEquals(-.65f,s.y,.0001f)
+        s.release()
+        s.reset()
+        assertEquals(0f,s.x,0f)
+        assertEquals(0f,s.y,0f)
+    }
     @Test fun drag(){
         val drag=ScreenDrag()
         fun move(x:Float,y:Float)=drag.move(1,x,y,100,300)
