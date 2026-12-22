@@ -52,6 +52,9 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
     private val paired=AtomicBoolean()
     private val voiceBusy=AtomicBoolean()
     private val outgoing=ArrayBlockingQueue<String>(64)
+    internal val canvases=RoomCanvas(this)
+    internal fun optional(s:String)=connected && outgoing.remainingCapacity()>8 && outgoing.offer(s)
+    internal fun wakeWriter(){if(outgoing.isEmpty())outgoing.offer("")}
     private val incoming=ArrayBlockingQueue<String>(128)
     // Timeline packets are full snapshots. A suspended stage has no consumer.
     private val latestState=java.util.concurrent.atomic.AtomicReference<String?>()
@@ -115,10 +118,10 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
             val f=Film(base+1,size,dm?.size ?: 0,uri,dm,historyId,start.coerceIn(0,86400)*1000)
             if(host){
                 film=f
-                send("F ${f.id} $size ${f.dmSize}")
+                send("F ${f.id} $size ${f.dmSize}"+if(uri.isShelfStream())" pan1" else "")
             }else{
                 pending=f
-                send("G ${f.id} $size ${f.dmSize} ${f.startMs}")
+                send("G ${f.id} $size ${f.dmSize} ${f.startMs}"+if(uri.isShelfStream())" pan1" else "")
             }
         }
     }
@@ -127,7 +130,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         val a=s.split(' ')
         val id=a[1].toInt()
         if(id!=(film?.id ?: 0)+1)return@synchronized
-        val f=Film(id,a[2].toLong(),a[3].toInt(),startMs=a.getOrNull(4)?.toIntOrNull()?.coerceIn(0,86400000)?:0)
+        val f=Film(id,a[2].toLong(),a[3].toInt(),startMs=a.getOrNull(4)?.toIntOrNull()?.coerceIn(0,86400000)?:0,pan=a.getOrNull(5)=="pan1")
         require(f.size>0 && f.dmSize in 0..8388608 && media!=null)
         send("J $id")
         film=f
@@ -141,7 +144,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
     private fun announce(s:String)=synchronized(selection){
         pending=null
         val a=s.split(' ')
-        val next=Film(a[1].toInt(),a[2].toLong(),a[3].toInt())
+        val next=Film(a[1].toInt(),a[2].toLong(),a[3].toInt(),pan=a.getOrNull(4)=="pan1")
         require(next.id>(film?.id ?: 0) && next.size>0 && next.dmSize in 0..8388608)
         film=next
     }
@@ -232,6 +235,8 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
             return p
         }catch(e:Exception){sockets.remove(s);s.close();throw e}
     }
+    private val videoWriters=java.util.concurrent.atomic.AtomicInteger()
+    internal val sendingMovie get()=videoWriters.get()>0
     private fun serve(p:Pipe){
         var file:FileInputStream?=null
         var id=-1
@@ -244,23 +249,26 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                 // Media requests can arrive before J on the independent control stream.
                 val f=film?.takeIf{it.id==gen} ?: pending?.takeIf{it.id==gen}
                 if(f?.uri==null){p.output.writeInt(0);p.output.flush();continue}
-                if(offset==-1L){
-                    require(length==f.dmSize && length>0)
-                    p.output.writeInt(length);p.output.write(checkNotNull(f.comments))
-                }else{
-                    require(length in 1..524288 && offset>=0 && offset<=f.size-length)
-                    if(id!=gen){file?.close();file=open(checkNotNull(f.uri));id=gen}
-                    val input=checkNotNull(file)
-                    input.channel.position(offset)
-                    p.output.writeInt(length)
-                    var left=length
-                    while(left>0){
-                        val n=input.read(block,0,minOf(block.size,left))
-                        if(n<=0)throw EOFException()
-                        p.output.write(block,0,n);left-=n
+                videoWriters.incrementAndGet()
+                try{
+                    if(offset==-1L){
+                        require(length==f.dmSize && length>0)
+                        p.output.writeInt(length);p.output.write(checkNotNull(f.comments))
+                    }else{
+                        require(length in 1..524288 && offset>=0 && offset<=f.size-length)
+                        if(id!=gen){file?.close();file=open(checkNotNull(f.uri));id=gen}
+                        val input=checkNotNull(file)
+                        input.channel.position(offset)
+                        p.output.writeInt(length)
+                        var left=length
+                        while(left>0){
+                            val n=input.read(block,0,minOf(block.size,left))
+                            if(n<=0)throw EOFException()
+                            p.output.write(block,0,n);left-=n
+                        }
                     }
-                }
-                p.output.flush()
+                    p.output.flush()
+                }finally{videoWriters.decrementAndGet()}
             }
         }finally{file?.close()}
     }
@@ -333,6 +341,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                     val msg=outgoing.poll(500,TimeUnit.MILLISECONDS)
                     if(!msg.isNullOrEmpty())p.write(msg)
                     aimOut.getAndSet(null)?.let{p.write(it)}
+                    if(outgoing.isEmpty())canvases.poll()?.let{p.write(it)}
                     val now=elapsedRealtime()
                     val waiting=fetchingSince
                     if(waiting!=0L && now-waiting>20000){fail("影片读取超时，请重新连接");return@thread}
@@ -347,7 +356,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                 lastPacket=elapsedRealtime()
                 when(s.first()){
                     'A' -> peerAway=s=="A 1"
-                    'V' -> if(!host && s=="V guestMovie")guestEnabled=true
+                    'V' -> if(!host && s=="V guestMovie")guestEnabled=true else canvases.receive(s)
                     'G' -> if(host && s.length<64)acceptGuest(s)
                     'J' -> if(!host)confirmGuest(s)
                     'H' -> if(s.length<=32)friendAim=PeerAim.parse(s,film?.id,lastPacket)
@@ -374,6 +383,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         closed=true;connected=false;mic=false
         expiry.removeCallbacks(expire)
         if(active===this)active=null
+        canvases.close()
         requests.shutdown()
         rtc?.close()
         thread(name="DuoClose"){

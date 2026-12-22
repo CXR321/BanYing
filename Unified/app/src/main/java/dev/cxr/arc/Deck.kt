@@ -67,7 +67,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 
-@Composable fun Deck(animeLabel:String,viaVlc:Boolean,moving:Boolean,title:String,subOn:Boolean, hasDm:Boolean, dmOn:Boolean, dmLabel:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
+@Composable fun Deck(panLabel:String,animeLabel:String,viaVlc:Boolean,moving:Boolean,title:String,subOn:Boolean, hasDm:Boolean, dmOn:Boolean, dmLabel:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
     zoom:Int, distance:Int, tilt:Int, curve:Int, speed:Float, settings:Boolean, playlist:Boolean, autoplay:Boolean, environment:Int,current:Int,trim:Int,
     titles:List<String>, select:(Int)->Unit,act:(String)->Unit, seek:(Float)->Unit){
     var browse by remember(current,playlist){ mutableIntStateOf(current) }
@@ -140,6 +140,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
             }
             if(more && !playlist){
                 Row(verticalAlignment=Alignment.CenterVertically){
+                    Pill(panLabel,!panLabel.startsWith("插帧")){act("pan")}
                     if(hasDm)Pill(if(dmOn)"弹幕开" else "弹幕关",dmOn){act("dm")}
                     Pill(if(subOn)"字幕开" else "字幕关",subOn){act("subToggle")}
                     Pill("选字幕"){act("subtitles")}

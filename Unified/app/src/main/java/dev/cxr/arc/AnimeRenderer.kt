@@ -149,6 +149,18 @@ internal class AnimeRenderer(
         input=surface
         if(!closed.get())onInput(surface)
     }
+    private var pan:PanGpu?=null
+    fun canvas(s:PanShot?,bitmap:android.graphics.Bitmap?){handler.post{guarded{
+        if(s!=null && pan==null)pan=PanGpu(::program,{
+            glDrawArrays(GL_TRIANGLES,0,3)
+            check(glGetError()==GL_NO_ERROR && eglSwapBuffers(display,window))
+        },{if(count>0)render()},{onError(it)})
+        pan?.load(s,bitmap)
+    }}}
+    fun tick(ms:Int,speed:Float){
+        val stamp=android.os.SystemClock.elapsedRealtime()
+        handler.post{guarded{pan?.tick(ms,speed,stamp)}}
+    }
     private val frame=Runnable{
         pending.set(false)
         guarded {
@@ -164,7 +176,7 @@ internal class AnimeRenderer(
             glUniformMatrix4fv(matrixLoc,1,false,matrix,0)
             glBindTexture(GL_TEXTURE_EXTERNAL_OES,tex[3])
             glDrawArrays(GL_TRIANGLES,0,3)
-            render()
+            if(pan?.drawing!=true)render()
             count++
             if(count==1){since=System.nanoTime();onFirst()}
             if(count%120==0)Log.i(TAG,"frames=$count enhanced=$enhanced elapsedMs=${(System.nanoTime()-since)/1000000}")
@@ -190,7 +202,7 @@ internal class AnimeRenderer(
         glDrawArrays(GL_TRIANGLES,0,3)
         check(glGetError()==GL_NO_ERROR && eglSwapBuffers(display,window)){"GPU output failed"}
     }
-    fun compare(on:Boolean){handler.post{guarded{enhanced=on;if(count>0)render()}}}
+    fun compare(on:Boolean){handler.post{guarded{enhanced=on;if(count>0 && pan?.drawing!=true)render()}}}
     private inline fun guarded(block:()->Unit){
         if(!closed.get())try{block()}catch(e:Exception){onError(e)}
     }
@@ -198,6 +210,7 @@ internal class AnimeRenderer(
     override fun close(){
         if(!closed.compareAndSet(false,true))return
         handler.post{
+            pan?.clear(true)
             source?.setOnFrameAvailableListener(null)
             input?.release()
             source?.release()

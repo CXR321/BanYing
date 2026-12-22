@@ -357,11 +357,14 @@ fun Cinema() {
         onDispose{host.videoOutput=null}
     }
     LaunchedEffect(playing){anime.playback(playing)}
+    val pan=remember(mp){dev.cxr.arc.PanMode(host)}
+    pan.follow(host,episodes[current].uri,anime,ready,playing,speed){mp.currentPosition}
     fun act(cmd:String){
         stamp++
         visible=true
         when(cmd){
             "anime" -> anime.toggle()
+            "pan" -> pan.cycle()
             "subToggle" -> side.captions.toggle()
             "subtitles" -> {sideOpen=true;settings=false;side.openCaptions()}
             "dm" -> {dmOn=!dmOn;Log.i("ArcCinema","comments enabled=$dmOn");prefs.edit().putBoolean("dm",dmOn).apply()}
@@ -666,7 +669,7 @@ fun Cinema() {
                 }
             }){i->
                 local?.getOrNull(i)?.let{ loadQueue(listOf(it),0) }
-            } else Deck(anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,dmKey!=null,dmOn,dmLabel,visible,playing,position,duration,status,
+            } else Deck(pan.label,anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,dmKey!=null,dmOn,dmLabel,visible,playing,position,duration,status,
                 zoom,distance,tilt,curve,speed,settings,playlist,autoplay,environment,current,trim,episodes.map{it.title},::select,{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->

@@ -345,11 +345,14 @@ fun Cinema() {
     }
     val anime=remember(mp){dev.cxr.arc.AnimeMode(host,mp::reroute){playbackSurface=it}}
     LaunchedEffect(playing){anime.playback(playing)}
+    val pan=remember(mp){dev.cxr.arc.PanMode(host)}
+    pan.follow(host,current?.uri,anime,ready,playing,1f,stream){mp.currentPosition}
     fun act(cmd:String){
         stamp++
         visible=true
         when(cmd){
             "anime" -> anime.toggle()
+            "pan" -> pan.cycle()
             "play" -> if(ready)sync.command(if(sync.wanted)"P 0" else "P 1")
             "away" -> host.leaveForPicker("away")
             "exit" -> host.leaveRoom()
@@ -609,7 +612,7 @@ fun Cinema() {
         }
         AttachmentPanel("remote") {
             if(browsing && !room.closed) LibraryPanel(items,shelfAvailable,status,mic,{action(it)},{publish(it.uri)})
-            else Deck(anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,visible,playing,position,duration,status,
+            else Deck(pan.label,anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,visible,playing,position,duration,status,
                 zoom,distance,tilt,trim,curve,headSeconds,showFriend,mic,settings,canPick,environment,dmOn,timeline!=null,!ready && !empty && status.contains("失败"),{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->

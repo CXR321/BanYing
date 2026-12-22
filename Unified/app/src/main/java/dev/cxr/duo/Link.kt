@@ -70,9 +70,11 @@ class Pipe(src:InputStream,sink:OutputStream,private val stop:()->Unit):Closeabl
     override fun close(){closed=true;runCatching{stop()}}
 }
 
-data class Film(val id:Int,val size:Long,val dmSize:Int,val uri:android.net.Uri?=null,val comments:ByteArray?=null,val progressId:String?=null,val startMs:Int=0)
+data class Film(val id:Int,val size:Long,val dmSize:Int,val uri:android.net.Uri?=null,val comments:ByteArray?=null,val progressId:String?=null,val startMs:Int=0,val pan:Boolean=false)
 
 class RemoteMovie(private val room:Room,private val film:Film):android.media.MediaDataSource(){
+    internal val hasCanvasSource get()=film.pan
+    internal fun canvas(name:String,ms:Int)=room.canvases.request(film,name,ms)
     private val pageSize=256*1024
     private val cache=object:LinkedHashMap<Long,ByteArray>(16,0.75f,true){
         override fun removeEldestEntry(eldest:MutableMap.MutableEntry<Long,ByteArray>?)=size>16

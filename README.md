@@ -17,7 +17,7 @@
 
 用头显浏览器下载上面的 [BanYing.apk](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk)，下载完成后打开文件，按系统提示安装。启动「番映」即可选片。没有电脑、没有弹弹play 账号也能使用。
 
-**从公开版升级**　3.8.10 更新了影院左侧片库和 Windows 互联。只在头显看视频时更新 APK 即可。使用电脑片库时也请运行新版 Windows 安装程序，确认目录后点「保存并重连」。APK 已内置同一份电脑安装包。开发预览版签名不同，请勿直接卸载，以免丢失应用数据。
+**从公开版升级**　3.8.11 新增可选的串流画布插帧。只看头显视频或接收投屏，更新 APK 即可。供片电脑请运行新版 Windows 安装程序，确认目录后点「保存并重连」。APK 已内置同一份电脑安装包。开发预览版签名不同，请勿直接卸载，以免丢失应用数据。
 
 ## 找片和选集
 
@@ -32,6 +32,16 @@
 - **搜索**　支持片名、弹弹play 别名、文件名和文件夹。电脑上的视频需要放在已共享的目录中。
 
 正片进度按话数去重，看完当前全部正片后显示「11/11 ✓」等标记。弹幕稀疏时跳过额外精简，仍遵守屏蔽和防重叠规则。顶部 ASS 字幕仅遮住附近的弹幕。
+
+## 串流画布插帧
+
+动画里横移的街景、缓慢扫过的静止人物，有时会显得一跳一跳。番映可以让供片电脑提前拼出一张大图，头显按镜头轨迹平滑移动取景框。只处理符合条件的镜头，人物动作和其他片段沿用原片。
+
+1. **供片电脑**　更新 Windows 互联服务，准备 Python 3.12 x64、FFmpeg 和 FFprobe。[下载插帧组件](https://github.com/CXR321/BanYing/releases/latest/download/PC-Canvas-Tools.zip)，解压后在 `pan` 目录打开 PowerShell，运行 `.\install.ps1`。首次安装需要联网下载依赖和模型。[指定程序路径及缓存说明](Unified/tools/pan/README.md)
+2. **头显**　串流播放电脑视频，在播放栏点「更多 → 插帧」，依次切换「关 → 风景插帧 → 含静态人物」。默认关闭，第三档也包含风景。
+3. **双人放映室**　房主和访客都可以供片。双方更新 APK 后可以分别选择档位。接收方无需另装电脑组件。
+
+目前试验支持 1920 × 1080 SDR、约 23.976 或 24 fps 的电脑串流。头显本地文件不启用。电脑低优先级异步分析，首次观看可能赶不上当前镜头，重看可复用缓存。画布需要额外带宽，未及时到达时继续播放原片。自动识别可能漏判或误判。
 
 ## 动画超分
 
@@ -141,6 +151,7 @@ MKV 内挂字幕支持在「选字幕」切换。电脑串流借助弹弹play �
 | --- | --- |
 | PICO 头显，默认下载 | [BanYing.apk](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk) |
 | Windows x64，仅在需要电脑互联时下载 | [BanYing-Setup-x64.exe](https://github.com/CXR321/BanYing/releases/latest/download/BanYing-Setup-x64.exe) |
+| 供片电脑可选组件（`canvas`） | [PC-Canvas-Tools.zip](https://github.com/CXR321/BanYing/releases/latest/download/PC-Canvas-Tools.zip) |
 | SHA-256 校验表 | [SHA256SUMS.txt](https://github.com/CXR321/BanYing/releases/latest/download/SHA256SUMS.txt) |
 
 下面的 PowerShell 示例下载 APK 并校验，不会安装或运行文件。需要 Windows 安装程序时，将 `$m.apk` 换成 `$m.windows`。

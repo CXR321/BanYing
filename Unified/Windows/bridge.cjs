@@ -171,6 +171,11 @@ const server=http.createServer(async(req,res)=>{
  res.setHeader('Content-Type','image/jpeg');return res.end(fs.readFileSync(f))
  }
  res.setHeader('Content-Type','application/json')
+ if(p==='/state' && u.searchParams.has('pan')){
+  const data=await require('./pan.cjs')(u,lib,file=>folders.allowed(cfg.libraries||cfg.library,file)).catch(()=>null)
+  res.setHeader('Content-Type','application/octet-stream')
+  return res.end(data||Buffer.alloc(0))
+ }
  if(p==='/subtitle'){
  const id=u.searchParams.get('id')||''
  if(!/^(?:[a-f0-9]{8}|[a-f0-9-]{36})$/.test(id))throw Error('Bad id')
