@@ -17,7 +17,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class AnimeRenderer(
     private val assets:AssetManager,private val target:Surface,
     private val onInput:(Surface)->Unit, private val onFirst:()->Unit,
-    private val onError:(Throwable)->Unit,private val finished:()->Unit
+    private val onError:(Throwable)->Unit,private val finished:()->Unit,
+    private val sourceHeight:Int=1080
 ):Closeable {
     private val worker=HandlerThread("BanAnime4K").apply{start()}
     private val handler=Handler(worker.looper)
@@ -95,10 +96,10 @@ internal class AnimeRenderer(
                     val b=it.substringAfter(" ").trim()
                     val sampler=if(b=="MAIN")"original" else "feature"
                     appendLine("#define ${b}_pos uv")
-                    appendLine("#define ${b}_size vec2(1920.,1080.)")
-                    appendLine("#define ${b}_pt (1./vec2(1920.,1080.))")
+                    appendLine("#define ${b}_size vec2(1920.,${sourceHeight}.)")
+                    appendLine("#define ${b}_pt (1./vec2(1920.,${sourceHeight}.))")
                     appendLine("#define ${b}_tex(x) texture($sampler,(x))")
-                    appendLine("#define ${b}_texOff(x) texture($sampler,uv+(x)/vec2(1920.,1080.))")
+                    appendLine("#define ${b}_texOff(x) texture($sampler,uv+(x)/vec2(1920.,${sourceHeight}.))")
                 }
                 appendLine(body.substringAfter('\n'))
                 appendLine("void main(){color=hook();color.a=1.;}".takeIf{passes.size==4}
@@ -120,7 +121,7 @@ internal class AnimeRenderer(
         fun size(key:Int):Int {check(eglQuerySurface(display,window,key,tmp,0));return tmp[0]}
         val w=size(EGL_WIDTH);val h=size(EGL_HEIGHT)
         Log.i(TAG,"EGL output ${w}x$h")
-        check(w==3840 && h==2160){"Expected 4K surface"}
+        check(w==3840 && h==sourceHeight*2){"Expected 4K surface"}
         buildPrograms()
         glGenTextures(4,tex,0)
         glGenFramebuffers(3,fbo,0)
@@ -133,7 +134,7 @@ internal class AnimeRenderer(
             glTexParameteri(target,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE)
             glTexParameteri(target,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE)
             if(i==3)break
-            glTexStorage2D(target,1,if(i==0)GL_RGBA8 else GL_RGBA16F,1920,1080)
+            glTexStorage2D(target,1,if(i==0)GL_RGBA8 else GL_RGBA16F,1920,sourceHeight)
             glBindFramebuffer(GL_FRAMEBUFFER,fbo[i])
             glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,target,tex[i],0)
             check(glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE)
@@ -141,7 +142,7 @@ internal class AnimeRenderer(
         check(glGetError()==GL_NO_ERROR)
         val st=SurfaceTexture(tex[3])
         source=st
-        st.setDefaultBufferSize(1920,1080)
+        st.setDefaultBufferSize(1920,sourceHeight)
         st.setOnFrameAvailableListener({
             if(!closed.get() && pending.compareAndSet(false,true))handler.post(frame)
         },handler)
@@ -171,7 +172,7 @@ internal class AnimeRenderer(
             check(transfer!=DataSpace.TRANSFER_ST2084 && transfer!=DataSpace.TRANSFER_HLG){"HDR"}
             st.getTransformMatrix(matrix)
             glBindFramebuffer(GL_FRAMEBUFFER,fbo[0])
-            glViewport(0,0,1920,1080)
+            glViewport(0,0,1920,sourceHeight)
             glUseProgram(copy)
             glUniformMatrix4fv(matrixLoc,1,false,matrix,0)
             glBindTexture(GL_TEXTURE_EXTERNAL_OES,tex[3])
@@ -187,7 +188,7 @@ internal class AnimeRenderer(
         glBindTexture(GL_TEXTURE_2D,tex[0])
         glActiveTexture(GL_TEXTURE1)
         if(enhanced){
-            glViewport(0,0,1920,1080)
+            glViewport(0,0,1920,sourceHeight)
             for(i in 0..3){
                 glBindFramebuffer(GL_FRAMEBUFFER,fbo[1+i%2])
                 glBindTexture(GL_TEXTURE_2D,tex[2-i%2])
@@ -197,7 +198,7 @@ internal class AnimeRenderer(
             glBindTexture(GL_TEXTURE_2D,tex[2])
         }
         glBindFramebuffer(GL_FRAMEBUFFER,0)
-        glViewport(0,0,3840,2160)
+        glViewport(0,0,3840,sourceHeight*2)
         glUseProgram(if(enhanced)passes[4] else linear)
         glDrawArrays(GL_TRIANGLES,0,3)
         check(glGetError()==GL_NO_ERROR && eglSwapBuffers(display,window)){"GPU output failed"}

@@ -35,7 +35,9 @@ internal class AnimeMode(private val ctx:Context,private val route:(Surface)->Un
     private var routed=false
     private var playing=false
     private var smoothing=false
-    val supported get()=eligible
+    private var sourceHeight=1080
+    // Canvas coordinates are currently calibrated for full-height frames only.
+    val supported get()=eligible && sourceHeight==1080
     val available get()=active
     fun smooth(on:Boolean){
         smoothing=on
@@ -49,7 +51,8 @@ internal class AnimeMode(private val ctx:Context,private val route:(Surface)->Un
     fun prepared(video:VideoComponent?,tex:SurfaceRenderTexture,surface:Surface,w:Int,h:Int,canRoute:Boolean,viaVlc:Boolean){
         this.viaVlc=viaVlc
         film=video;original=tex;direct=surface
-        eligible=w==1920 && h==1080 && canRoute && video!=null
+        sourceHeight=h
+        eligible=w==1920 && h in 720..1080 && h%2==0 && canRoute && video!=null
         Log.i(AnimeRenderer.TAG,"prepared ${w}x$h viaVlc=$viaVlc eligible=$eligible")
         if(enabled && eligible && (!viaVlc || playing))start()
     }
@@ -63,7 +66,7 @@ internal class AnimeMode(private val ctx:Context,private val route:(Surface)->Un
     }
     fun toggle(){
         if(!enabled && !eligible){
-            notify("请播放支持的 1080p SDR 视频，当前保留原画")
+            notify("请播放支持的 1920 宽 SDR 视频，当前保留原画")
             return
         }
         enabled=!enabled
@@ -83,7 +86,7 @@ internal class AnimeMode(private val ctx:Context,private val route:(Surface)->Un
         if(gpu!=null)return
         loading=true
         try{
-            val t=SurfaceRenderTexture(3840,2160,3).apply{toGlobal()}
+            val t=SurfaceRenderTexture(3840,sourceHeight*2,3).apply{toGlobal()}
             target=t
             val out=checkNotNull(t.acquireSurface())
             lateinit var renderer:AnimeRenderer
@@ -99,8 +102,8 @@ internal class AnimeMode(private val ctx:Context,private val route:(Surface)->Un
                 active=true
                 bind(t,out)
                 loading=false
-                Log.i(AnimeRenderer.TAG,"4K bound")
-            }},{e->current{fail(e)}},{main.post{runCatching{t.close()}}})
+                Log.i(AnimeRenderer.TAG,"4K bound 3840x${sourceHeight*2}")
+            }},{e->current{fail(e)}},{main.post{runCatching{t.close()}}},sourceHeight)
             gpu=renderer
             renderer.start()
             renderer.compare(enabled)
