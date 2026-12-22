@@ -100,17 +100,8 @@ fun Cinema() {
         onDispose{host.sideLibrary=null;host.runOnUiThread{side.dispose()}}
     }
     val sideWidth=LocalPhysicalLengthConverter.current.dpToLength(1000.dp,LengthUnit.Meters)
-    LaunchedEffect(sideOpen,sideEntity,sideWidth){
-        val panel=sideEntity ?: return@LaunchedEffect
-        fun place(){
-            val tr=checkNotNull(panel.components[TransformComponent::class.java])
-            tr.setPosition(Vector3(-1.68f,0f,-.71f))
-            tr.setQuaternion(Quat(0f,.5525f,0f,.83355f))
-            tr.setScaleVector(Vector3(1.40f/sideWidth))
-        }
-        place()
-        panel.enabled=sideOpen
-        if(sideOpen){side.resume();delay(350);place()} else side.pause()
+    LaunchedEffect(sideOpen,sideEntity){
+        if(sideEntity!=null){if(sideOpen)side.resume() else side.pause()}
     }
     val panelWidth=LocalPhysicalLengthConverter.current.dpToLength(900.dp,LengthUnit.Meters)
     val oldZoom=listOf(82,100,125)[prefs.getInt("size",1).coerceIn(0,2)]
@@ -225,6 +216,23 @@ fun Cinema() {
     var centering by remember { mutableStateOf<Job?>(null) }
     var hallAnchor by remember { mutableStateOf<Entity?>(null) }
     var offset by remember { mutableFloatStateOf(1f) }
+    var headPitch by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(sideOpen,sideEntity,sideWidth,base,foreground,offset){
+        val panel=sideEntity ?: return@LaunchedEffect
+        if(!sideOpen || base==null){panel.enabled=false;return@LaunchedEffect}
+        val tr=checkNotNull(panel.components[TransformComponent::class.java])
+        fun place(){
+            val facing=dev.cxr.arc.libraryRotation(headPitch,offset,tilt,shift.y)
+            tr.setPosition(dev.cxr.arc.libraryPosition(facing))
+            tr.setQuaternion(facing)
+            tr.setScaleVector(Vector3(1.40f/sideWidth))
+        }
+        place()
+        panel.enabled=true
+        // AttachmentPanel can update its transform once during initial layout.
+        launch{delay(350);place()}
+        snapshotFlow{tilt to shift.y}.collect{place()}
+    }
     fun rotateBy(degrees:Int){
         val q=base ?: return
         trim=degrees.coerceIn(-90,90)
@@ -247,6 +255,7 @@ fun Cinema() {
             }
             val tr=target.components[TransformComponent::class.java] ?: return@launch
             val q=level(pose.rotation)
+            headPitch=asin(q.rotateVector(Vector3(0f,0f,-1f)).y.coerceIn(-1f,1f))
             // Explicit alignment uses the optical axis. Automatic centering retains the cinema preset.
             offset=if(source=="manual")0f else 1f
             if(source=="manual")tilt=0
