@@ -1,6 +1,8 @@
 package dev.cxr.duo
 
 import android.content.Context
+import android.media.MediaFormat
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import android.net.Uri
 import android.view.Surface
 import androidx.media3.common.*
@@ -50,7 +52,21 @@ private class PeerData(private val movie:RemoteMovie):BaseDataSource(true){
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class ScreenPlayer(context:Context):Playback {
-    private val exo=ExoPlayer.Builder(context).build()
+    // Matroska may omit maxInputSize. On PICO the FLAC decoder then defaults
+    // to 32 KiB, too small for 24-bit multichannel frames after a quiet intro.
+    private val exo=ExoPlayer.Builder(context,object:DefaultRenderersFactory(context){
+        override fun getCodecAdapterFactory():MediaCodecAdapter.Factory{
+            val factory=super.getCodecAdapterFactory()
+            return MediaCodecAdapter.Factory{config->
+                if(config.format.sampleMimeType==MimeTypes.AUDIO_FLAC){
+                    val format=config.mediaFormat
+                    val key=MediaFormat.KEY_MAX_INPUT_SIZE
+                    format.setInteger(key,maxOf(format.getInteger(key,0),256*1024))
+                }
+                factory.createAdapter(config)
+            }
+        }
+    }).build()
     private var listener:Player.Listener?=null
     override val currentPosition get()=exo.currentPosition.toInt()
     override val duration get()=exo.duration.coerceIn(0,Int.MAX_VALUE.toLong()).toInt()

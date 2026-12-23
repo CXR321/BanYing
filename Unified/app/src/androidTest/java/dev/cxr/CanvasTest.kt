@@ -76,6 +76,48 @@ class CanvasTest {
             out.setOnImageAvailableListener(null,null);out.close()
         }
     }
+    @Test fun movieStart(){
+        val args=InstrumentationRegistry.getArguments()
+        val src=args.getString("movieSource")
+        org.junit.Assume.assumeNotNull(src)
+        val inst=InstrumentationRegistry.getInstrumentation()
+        val ctx=inst.targetContext
+        val host=Room(ctx,true).listen()
+        val guest=Room(ctx)
+        val out=android.media.ImageReader.newInstance(1920,804,android.graphics.ImageFormat.PRIVATE,4)
+        val frames=java.util.concurrent.atomic.AtomicInteger()
+        out.setOnImageAvailableListener({it.acquireLatestImage()?.use{frames.incrementAndGet()}},
+            android.os.Handler(android.os.Looper.getMainLooper()))
+        val done=CompletableFuture<Unit>()
+        var player:ScreenPlayer?=null
+        fun main(block:()->Unit)=inst.runOnMainSync(block)
+        try{
+            guest.join(host.invite)
+            Thread.sleep(800)
+            host.publish(Uri.parse(src),resumeSec=0)
+            for(i in 1..60){if(guest.film!=null)break;Thread.sleep(100)}
+            val f=checkNotNull(guest.film)
+            val movie=RemoteMovie(guest,f)
+            loadTimeline(guest,f)
+            main{
+                val p=ScreenPlayer(ctx)
+                player=p
+                val field=p.javaClass.getDeclaredField("exo").apply{isAccessible=true}
+                (field.get(p) as androidx.media3.common.Player).volume=0f
+                p.open(out.surface,null,movie,{_,_->p.start()},{},{done.completeExceptionally(Exception("early end"))},{done.completeExceptionally(it)})
+            }
+            for(i in 1..90){
+                Thread.sleep(1000)
+                var ms=0
+                main{ms=player!!.currentPosition}
+                if(i%5==0)android.util.Log.i("DuoProbe","ms=$ms frames=${frames.get()}")
+                if(done.isDone)done.get()
+                if(ms>=47000 && frames.get()>800)return
+            }
+            error("stalled")
+        }finally{main{player?.release()};guest.close();host.close();out.close()}
+    }
+
     @Test fun streamAndRelay(){
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
         val args=InstrumentationRegistry.getArguments()
