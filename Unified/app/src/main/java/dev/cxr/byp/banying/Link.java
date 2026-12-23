@@ -79,9 +79,9 @@ class Link {
  // gives a seek priority over another speculative fetch. Cache hits never wait on I/O.
  private final java.util.concurrent.locks.ReentrantLock wire=new java.util.concurrent.locks.ReentrantLock(true);
  private static final long PAGE=1048576L;
- // Keep room for two readers and recent backward seeks. Allocate on demand,
- // using less on headsets with a smaller app heap.
- private static final int CACHE_PAGES=(int)Math.max(16L,Math.min(96L,Runtime.getRuntime().maxMemory()/PAGE*3/8));
+ // Shared by both readers. Reserve space for the player sample queue,
+ // UI, subtitles and in-flight TLS pages even on a 256 MiB heap.
+ private static final int CACHE_PAGES=(int)Math.max(16L,Math.min(48L,Runtime.getRuntime().maxMemory()/PAGE*3/16));
  private static final int AHEAD=CACHE_PAGES/3;
  private static final int REFILL=Math.max(2,AHEAD*3/8);
  private final android.util.LruCache<String,byte[]> pages=new android.util.LruCache<>(CACHE_PAGES);

@@ -78,6 +78,8 @@ class CanvasTest {
     }
     @Test fun movieStart(){
         val args=InstrumentationRegistry.getArguments()
+        val start=args.getString("startMs")?.toInt()?:0
+        val owner=args.getString("owner")=="yes"
         val src=args.getString("movieSource")
         org.junit.Assume.assumeNotNull(src)
         val inst=InstrumentationRegistry.getInstrumentation()
@@ -94,7 +96,7 @@ class CanvasTest {
         try{
             guest.join(host.invite)
             Thread.sleep(800)
-            host.publish(Uri.parse(src),resumeSec=0)
+            host.publish(Uri.parse(src),resumeSec=start/1000)
             for(i in 1..60){if(guest.film!=null)break;Thread.sleep(100)}
             val f=checkNotNull(guest.film)
             val movie=RemoteMovie(guest,f)
@@ -104,15 +106,23 @@ class CanvasTest {
                 player=p
                 val field=p.javaClass.getDeclaredField("exo").apply{isAccessible=true}
                 (field.get(p) as androidx.media3.common.Player).volume=0f
-                p.open(out.surface,null,movie,{_,_->p.start()},{},{done.completeExceptionally(Exception("early end"))},{done.completeExceptionally(it)})
+                p.open(out.surface,if(owner)Uri.parse(src) else null,if(owner)null else movie,{_,_->
+                    if(start>0)p.seek(start)
+                    p.start()
+                },{},{done.completeExceptionally(Exception("early end"))},{done.completeExceptionally(it)})
             }
-            for(i in 1..90){
+            val vm=Runtime.getRuntime()
+            var peak=0L
+            var startFrames=-1
+            for(i in 1..115){
                 Thread.sleep(1000)
                 var ms=0
                 main{ms=player!!.currentPosition}
-                if(i%5==0)android.util.Log.i("DuoProbe","ms=$ms frames=${frames.get()}")
+                if(startFrames<0 && ms>=start)startFrames=frames.get()
+                peak=maxOf(peak,vm.totalMemory()-vm.freeMemory())
+                if(i%5==0)android.util.Log.i("DuoProbe","owner=$owner ms=$ms frames=${frames.get()} peakMiB=${peak shr 20} limitMiB=${vm.maxMemory() shr 20}")
                 if(done.isDone)done.get()
-                if(ms>=47000 && frames.get()>800)return
+                if(ms>=start+47000 && startFrames>=0 && frames.get()-startFrames>800)return
             }
             error("stalled")
         }finally{main{player?.release()};guest.close();host.close();out.close()}

@@ -66,7 +66,16 @@ class ScreenPlayer(context:Context):Playback {
                 factory.createAdapter(config)
             }
         }
-    }).build()
+    }).setLoadControl(
+        // A 50 s lookahead can exceed 150 MiB in a high-bitrate scene.
+        // Bound queued samples independently of the PC page cache. Preserve
+        // time-based buffering for lighter scenes without overriding the cap.
+        DefaultLoadControl.Builder()
+            .setTargetBufferBytes((Runtime.getRuntime().maxMemory()/4)
+                .coerceIn(16L shl 20,48L shl 20).toInt())
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+    ).build()
     private var listener:Player.Listener?=null
     override val currentPosition get()=exo.currentPosition.toInt()
     override val duration get()=exo.duration.coerceIn(0,Int.MAX_VALUE.toLong()).toInt()
