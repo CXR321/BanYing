@@ -70,7 +70,13 @@ class Pipe(src:InputStream,sink:OutputStream,private val stop:()->Unit):Closeabl
     override fun close(){closed=true;runCatching{stop()}}
 }
 
-data class Film(val id:Int,val size:Long,val dmSize:Int,val uri:android.net.Uri?=null,val comments:ByteArray?=null,val progressId:String?=null,val startMs:Int=0,val pan:Boolean=false)
+data class Film(val id:Int,val size:Long,val dmSize:Int,val uri:android.net.Uri?=null,val comments:ByteArray?=null,val progressId:String?=null,val startMs:Int=0,val pan:Boolean=false){
+    @get:JvmName("getSubtitles")
+    internal val subtitles=kotlinx.coroutines.flow.MutableStateFlow<SubChange?>(null)
+}
+internal data class SubChange(val revision:Int,val size:Int,val payload:ByteArray?=null)
+internal const val SUB_PAGE=65536
+internal fun subOffset(revision:Int,page:Int)=-2L-revision.toLong()*256-page
 
 class RemoteMovie(private val room:Room,private val film:Film):android.media.MediaDataSource(){
     internal val hasCanvasSource get()=film.pan

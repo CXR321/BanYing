@@ -1,0 +1,15 @@
+const test=require('node:test'),assert=require('node:assert/strict')
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+const {subtitles}=require('../folders.cjs')
+test('a translated movie subtitle can be unique but cannot cross episodes',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'banying-sub-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const movie={path:path.join(root,'Feature Film.mkv')}
+ fs.writeFileSync(movie.path,'video')
+ fs.writeFileSync(path.join(root,'剧场版.chs.ass'),'text')
+ assert.equal(subtitles(root,movie,'auto').name,'剧场版.chs.ass')
+ fs.writeFileSync(path.join(root,'Other.mkv'),'video')
+ assert.equal(subtitles(root,movie,'auto').auto,'')
+ fs.writeFileSync(path.join(root,'Feature Film.srt'),'text')
+ assert.equal(subtitles(root,movie,'auto').name,'Feature Film.srt')
+})

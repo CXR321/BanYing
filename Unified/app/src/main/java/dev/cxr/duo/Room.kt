@@ -97,7 +97,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         }
         val cr=context.contentResolver
         val key=if(uri.isShelfStream())uri.pathSegments[1].take(8) else commentKey(videoName(cr,uri))
-        if(uri.isShelfStream() && key!=null)dev.cxr.arc.syncComments(cr,key,false)
+        if(key!=null && context.getSharedPreferences("cinema",0).getBoolean("dmAuto",true))dev.cxr.arc.syncComments(cr,key,true)
         val rawComments=key?.let{runCatching{
             cr.openInputStream(Uri.parse("content://dev.cxr.byp.banying.progress/dm/$key"))?.use{it.readNBytes(8388609)}
         }.onFailure{Log.w("Duo","comments unavailable",it)}.getOrNull()?.takeIf{it.size in 1..8388608}}
@@ -237,6 +237,36 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
     }
     private val videoWriters=java.util.concurrent.atomic.AtomicInteger()
     internal val sendingMovie get()=videoWriters.get()>0
+    // Reuse the authenticated media channel. Never replace the Film or reset its clock.
+    @JvmName("shareTrack")
+    internal fun shareTrack(f:Film,data:ByteArray){
+        if(f!==film || f.uri==null || data.size !in 1..8388608)return
+        val rev=(f.subtitles.value?.revision?:0)+1
+        f.subtitles.value=SubChange(rev,data.size,data)
+        send("V sub ${f.id} $rev ${data.size}")
+    }
+    private fun receiveTrack(msg:String){
+        val f=film?.takeIf{it.uri==null}?:return
+        val a=msg.split(' ')
+        if(a.size!=5 || a[2]!=f.id.toString())return
+        val rev=a[3].toIntOrNull()?:return
+        val size=a[4].toIntOrNull()?:return
+        if(rev>(f.subtitles.value?.revision?:0) && size in 1..8388608)
+            f.subtitles.value=SubChange(rev,size)
+    }
+    @JvmName("fetchTrack")
+    internal fun fetchTrack(f:Film,change:SubChange):org.json.JSONObject{
+        val bytes=ByteArray(change.size)
+        var start=0
+        while(start<bytes.size){
+            check(f.subtitles.value===change)
+            val chunk=ByteArray(minOf(SUB_PAGE,bytes.size-start))
+            fetch(f,subOffset(change.revision,start/SUB_PAGE),chunk,chunk.size)
+            chunk.copyInto(bytes,start)
+            start+=chunk.size
+        }
+        return org.json.JSONObject(String(bytes,Charsets.UTF_8)).getJSONObject("externalSub")
+    }
     private fun serve(p:Pipe){
         var file:FileInputStream?=null
         var id=-1
@@ -251,7 +281,18 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                 if(f?.uri==null){p.output.writeInt(0);p.output.flush();continue}
                 videoWriters.incrementAndGet()
                 try{
-                    if(offset==-1L){
+                    if(offset<=-2L){
+                        require(length in 1..SUB_PAGE)
+                        val token=-(offset+2L)
+                        val entry=f.subtitles.value
+                        val bytes=entry?.payload
+                        val at=(token%256).toInt()*SUB_PAGE
+                        p.output.writeInt(length)
+                        // Finish stale responses so rapid switching preserves media framing.
+                        if(bytes!=null && token/256==entry.revision.toLong() && at+length<=bytes.size)
+                            p.output.write(bytes,at,length)
+                        else p.output.write(ByteArray(length))
+                    }else if(offset==-1L){
                         require(length==f.dmSize && length>0)
                         p.output.writeInt(length);p.output.write(checkNotNull(f.comments))
                     }else{
@@ -356,7 +397,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                 lastPacket=elapsedRealtime()
                 when(s.first()){
                     'A' -> peerAway=s=="A 1"
-                    'V' -> if(!host && s=="V guestMovie")guestEnabled=true else canvases.receive(s)
+                    'V' -> if(!host && s=="V guestMovie")guestEnabled=true else if(s.startsWith("V sub ") && s.length<64)receiveTrack(s) else canvases.receive(s)
                     'G' -> if(host && s.length<64)acceptGuest(s)
                     'J' -> if(!host)confirmGuest(s)
                     'H' -> if(s.length<=32)friendAim=PeerAim.parse(s,film?.id,lastPacket)

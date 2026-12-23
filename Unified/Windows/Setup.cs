@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 using Microsoft.Win32;
 using System.Collections.Generic;
 [assembly:AssemblyTitle("番映互联")]
-[assembly:AssemblyVersion("3.8.11.0")]
+[assembly:AssemblyVersion("3.8.13.0")]
 class Wizard:Form {
  static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BanYingConnect");
  static string work=Path.Combine(root,"work"), installed=Path.Combine(root,"BanYing.exe"), exe=Application.ExecutablePath;
@@ -191,7 +191,7 @@ class Wizard:Form {
     if(auto.Checked)k.SetValue("BanYingConnect",Quote(installed)+" /run");else k.DeleteValue("BanYingConnect",false);
    }
    using(var k=Registry.CurrentUser.CreateSubKey(appKey)){
-    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.8.11");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
+    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.8.13");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
    }
    await Task.Run(()=>Start());
    restart=false;status.Text="已保存配对，正在检查头显和片库…";

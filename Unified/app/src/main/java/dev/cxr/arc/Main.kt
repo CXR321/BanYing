@@ -157,17 +157,18 @@ fun Cinema() {
         dmKey=commentKey(name)
         if(dmKey==null && name.contains(" 弹幕"))dmLabel="弹幕已压入视频"
     }
-    LaunchedEffect(generation,current,dmKey,dmRefresh,dmAuto){
+    LaunchedEffect(generation,current,dmKey,dmRefresh,dmAuto,ready){
+        if(!ready)return@LaunchedEffect
         val key=dmKey?:return@LaunchedEffect
         val manual=dmRefresh>0 && dmRefresh!=consumedRefresh
         val cr=host.contentResolver
-        timeline=withContext(Dispatchers.IO){readComments(cr,key)}
+        timeline=withContext(Dispatchers.IO){readComments(cr,key,duration)}
         if(manual||dmAuto){
             if(manual){consumedRefresh=dmRefresh;dmLabel="正在更新…"}
-            val result=withContext(Dispatchers.IO){syncComments(cr,key,manual)}
-            if(result>0||timeline==null)timeline=withContext(Dispatchers.IO){readComments(cr,key)}?:timeline
+            val result=withContext(Dispatchers.IO){syncComments(cr,key,true)}
+            if(result>0||timeline==null)timeline=withContext(Dispatchers.IO){readComments(cr,key,duration)}?:timeline
             dmLabel=when{
-                result>0->"精简显示 · ${timeline?.count?:0} 条"
+                result>0->(if(timeline?.simplified==true)"精简显示" else "已更新")+" · ${timeline?.count?:0} 条"
                 result==-3->"弹弹play 拒绝请求 (403)"+if(timeline!=null)" · 使用缓存" else ""
                 result==-4->"弹弹play 服务不可用"+if(timeline!=null)" · 使用缓存" else ""
                 result==-2->if(timeline!=null)"使用缓存" else ""
@@ -179,7 +180,7 @@ fun Cinema() {
     }
     LaunchedEffect(generation,current){side.captions.bind(episodes[current].uri)}
     val subtitle=side.captions.track.takeIf{side.captions.visible}
-    LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,ready,generation,current){
+    LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,aspect,ready,generation,current){
         val layer=dmEntity?:return@LaunchedEffect
         layer.enabled=false
         val surface=dmBuffer?.acquireSurface()?:return@LaunchedEffect
@@ -193,7 +194,7 @@ fun Cinema() {
                 val ms=clock.position(mp.currentPosition,playing,speed)
                 if(last!=ms && (last<0 || track!=null || subtitle?.event(ms)!=subtitle?.event(last))){
                     withContext(Dispatchers.Default){
-                        track.renderFrame(surface,ms,subtitle)
+                        track.renderFrame(surface,ms,subtitle,aspect)
                     }
                     if(last<0)layer.enabled=true
                     last=ms

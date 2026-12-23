@@ -18,11 +18,15 @@ fun syncComments(cr:ContentResolver,key:String,force:Boolean)=runCatching{
         ?.use { if(it.moveToFirst())it.getInt(0) else -1 } ?: -1
 }.getOrDefault(-1)
 
-fun readComments(cr:ContentResolver,key:String)=runCatching {
-    cr.openInputStream(Uri.parse("$PROVIDER/dm/$key"))?.bufferedReader()?.use{ Timeline(JSONObject(it.readText())) }
+fun readComments(cr:ContentResolver,key:String,videoMs:Int=0)=runCatching {
+    cr.openInputStream(Uri.parse("$PROVIDER/dm/$key"))?.bufferedReader()?.use{ Timeline(JSONObject(it.readText()),videoMs) }
 }.onFailure { Log.w("ArcCinema","comments unavailable $it") }.getOrNull()
 
-class Timeline(data:JSONObject){
+internal fun commentBudget(videoMs:Int)=if(videoMs>0) (videoMs/1440.0).roundToInt().coerceAtLeast(1) else Int.MAX_VALUE
+
+class Timeline(data:JSONObject,videoMs:Int=0){
+    val budget=commentBudget(videoMs)
+    val simplified=data.getJSONArray("rows").length()>budget
     val sharedSubtitle=data.optJSONObject("externalSub")
     private data class Cue(val start:Int,val end:Int,val text:String,val color:Int,val y:Float,val width:Float,val fixed:Boolean)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply{
@@ -36,24 +40,18 @@ class Timeline(data:JSONObject){
         val step=paint.textSize*1.2f
         val lanes=arrayOfNulls<Cue>(((1080*0.22f-12)/step).toInt().coerceIn(1,4))
         val recent=HashMap<String,Int>()
-        val active=java.util.PriorityQueue<Int>()
+
         val clean=Regex("""[\s\p{P}\p{Cf}]+""")
         val rows=data.getJSONArray("rows")
-        var left=0
-        var right=0
+
         for(i in 0 until rows.length()){
             val row=rows.getJSONArray(i)
             val time=row.getInt(0)
             val mode=row.getString(1)
             val fixed=mode=="Top"||mode=="Bottom"
             val text=row.getString(3).take(300)
-            while(active.isNotEmpty() && active.peek()<=time)active.remove()
-            while(left<i && rows.getJSONArray(left).getInt(0)<time-4000)left++
-            while(right<rows.length() && rows.getJSONArray(right).getInt(0)<=time+4000)right++
-            val dense=right-left>7
-            if(dense && (active.size>=7 || time-(cues.lastOrNull()?.start?:-2000)<1050))continue
-            val key=java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFKC).lowercase().replace(clean,"").ifEmpty{text}
-            if(dense && time-(recent[key]?:-30000)<24000)continue
+            val key=if(simplified)java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFKC).lowercase().replace(clean,"").ifEmpty{text} else null
+            if(key!=null && time-(recent[key]?:-30000)<8000)continue
             val w=paint.measureText(text)
             if(w>1650f)continue
             val lane=(if(mode=="Bottom")lanes.indices.reversed() else lanes.indices).firstOrNull{ n->
@@ -64,12 +62,18 @@ class Timeline(data:JSONObject){
                     (before.end-time)*(1920f+w)/duration<1888f)
             } ?: continue
             val cue=Cue(time,time+(if(fixed)5000 else duration),text,row.getInt(2),10+lane*step-paint.ascent(),w,fixed)
-            cues.add(cue);recent[key]=time;active.add(cue.end)
+            cues.add(cue);if(key!=null)recent[key]=time
             lanes[lane]=cue
+        }
+        // Sample across the whole film, after collision checks, including the ending.
+        if(cues.size>budget){
+            val n=cues.size
+            for(k in 0 until budget)cues[k]=cues[((k+.5)*n/budget).toInt()]
+            cues.subList(budget,n).clear()
         }
         Log.i("ArcCinema","comments loaded ${rows.length()} scheduled ${cues.size}")
     }
-    fun draw(canvas:Canvas,ms:Int){
+    fun draw(canvas:Canvas,ms:Int,width:Float=1920f){
         var lo=0
         var hi=cues.size
         while(lo<hi){
@@ -80,7 +84,7 @@ class Timeline(data:JSONObject){
             val c=cues[i]
             if(ms-c.start>max(duration,5000))break
             if(ms>=c.end)continue
-            val x=if(c.fixed)(1920f-c.width)/2 else 1920f-(1920f+c.width)*(ms-c.start)/duration
+            val x=if(c.fixed)(width-c.width)/2 else width-(width+c.width)*(ms-c.start)/duration
             paint.color=alpha shl 24
             canvas.drawText(c.text,x+1.5f,c.y+1.5f,paint)
             paint.color=(alpha shl 24) or (c.color and 0xffffff)
@@ -113,13 +117,18 @@ class OverlayClock{
         return estimate.toInt()
     }
 }
-fun Timeline?.renderFrame(surface:android.view.Surface,ms:Int,sub:dev.cxr.byp.banying.CaptionTrack?=null){
+internal fun overlayWidth(aspect:Float)=(1080f*aspect).takeIf{it.isFinite() && it>0}?:1920f
+fun Timeline?.renderFrame(surface:android.view.Surface,ms:Int,sub:dev.cxr.byp.banying.CaptionTrack?=null,aspect:Float=16f/9f){
     val canvas=surface.lockCanvas(null)
     try{
         canvas.drawColor(0,PorterDuff.Mode.CLEAR)
-        canvas.scale(canvas.width/1920f,canvas.height/1080f)
-        if(sub!=null){canvas.save();canvas.clipRect(0,0,1920,860)}
-        if(this!=null){sub?.maskTop(canvas,ms);draw(canvas,ms)}
+        // The mesh already follows the film aspect. Use square logical pixels.
+        val width=overlayWidth(aspect)
+        canvas.scale(canvas.width/width,canvas.height/1080f)
+        val margin=(width-1920f)/2
+        canvas.translate(margin,0f)
+        if(sub!=null){canvas.save();canvas.clipRect(-margin,0f,width-margin,860f)}
+        if(this!=null){sub?.maskTop(canvas,ms);canvas.translate(-margin,0f);draw(canvas,ms,width)}
         if(sub!=null){canvas.restore();sub.draw(canvas,ms)}
     }finally{surface.unlockCanvasAndPost(canvas)}
 }

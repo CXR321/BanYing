@@ -104,6 +104,8 @@ function tracks(roots,x){
   if(!size||size>2097152)continue
   out.push({name:ent.name,file,id:fileId(file),score:subScore(movie,ent.name)})
  }
+ // A movie with one adjacent track often has a translated subtitle name.
+ if(out.length===1&&!out[0].score&&fs.readdirSync(dir,{withFileTypes:true}).filter(e=>e.isFile()&&formats.test(e.name)).length===1)out[0].score=1
  return out.sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'zh',{numeric:true}))
 }
 function subtitles(roots,x,pick){

@@ -65,30 +65,9 @@ foreach($inputSource in $job){
  }
 }
 $rows=[Collections.Generic.List[object]]::new()
-$recent=@{};$users=@{};$burst=[Collections.Generic.Queue[double]]::new()
-$limit=5
-if($style.EnableTrimComment -eq 'true' -and [int]$style.TrimCommentPerSecond -gt 0){$limit=[int]$style.TrimCommentPerSecond}
-$smart=$config.smartFilter -ne $false
-if(!$smart -and $style.EnableTrimComment -ne 'true'){$limit=[int]::MaxValue}
-$ordered=@($items|Sort-Object {$_.Time})
-$left=0;$right=0
-foreach($item in $ordered){
+# Playback duration is known on the headset. Apply its budget only once.
+foreach($item in @($items|Sort-Object {$_.Time})){
  $t=$item.Time
- while($burst.Count -and $t-$burst.Peek() -ge 1){$null=$burst.Dequeue()}
- if($burst.Count -ge $limit){continue}
- while($left -lt $ordered.Count -and $ordered[$left].Time -lt $t-4){$left++}
- while($right -lt $ordered.Count -and $ordered[$right].Time -le $t+4){$right++}
- if($smart -and $right-$left -gt 7){
-  $key=[ScreenFilter]::Key($item.Text)
-  if($recent.ContainsKey($key) -and $t-$recent[$key] -lt 8){continue}
-  $uid=$item.User
-  if($uid -and $uid -notin '0','00000000','-1'){
-   if($users.ContainsKey($uid) -and $t-$users[$uid] -lt 1.5){continue}
-   $users[$uid]=$t
-  }
-  $recent[$key]=$t
- }
- $burst.Enqueue($t)
  $rows.Add(@([int]($t*1000),$item.Mode,$item.Color,$item.Text))
 }
 $result=@{version=1;font=1.5*[double]$style.FontSize;opacity=[int]$style.Opacity;bottom=[int]$style.PreserveAreaPercent;duration=[int](1000*[double]$style.Duration);rows=$rows}

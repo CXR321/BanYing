@@ -160,15 +160,29 @@ fun Cinema() {
             items=withContext(Dispatchers.IO){library(host.contentResolver)}
         }
     }
-    LaunchedEffect(current){
-        val f=current ?: return@LaunchedEffect
+    LaunchedEffect(current,ready){
+        val f=current?.takeIf{ready} ?: return@LaunchedEffect
         dmLabel=if(f.dmSize>0)"正在载入弹幕" else "无外挂弹幕"
-        timeline=withContext(Dispatchers.IO){runCatching{loadTimeline(room,f)}.getOrNull()}
+        timeline=withContext(Dispatchers.IO){runCatching{loadTimeline(room,f,duration)}.getOrNull()}
         if(timeline==null && f.dmSize>0)dmLabel="弹幕读取失败"
     }
-    LaunchedEffect(current,timeline){side.captions.bind(current?.uri,timeline?.sharedSubtitle)}
+    val initialSub=timeline?.sharedSubtitle.takeIf{current?.uri==null}
+    LaunchedEffect(current,initialSub){
+        val f=current
+        if(f?.uri!=null){
+            side.captions.bind(f.uri,share={room.shareTrack(f,it)})
+        }else{
+            side.captions.bind(null,initialSub)
+            f?.subtitles?.collect{change->
+                if(change!=null){
+                    val sub=withContext(Dispatchers.IO){runCatching{room.fetchTrack(f,change)}.getOrNull()}
+                    if(f===room.film && change===f.subtitles.value && sub!=null)side.captions.bind(null,sub)
+                }
+            }
+        }
+    }
     val subtitle=side.captions.track.takeIf{side.captions.visible}
-    LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,ready,current){
+    LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,aspect,ready,current){
         val layer=dmEntity?:return@LaunchedEffect
         layer.enabled=false
         val surface=dmBuffer?.acquireSurface()?:return@LaunchedEffect
@@ -182,7 +196,7 @@ fun Cinema() {
                 val ms=clock.position(mp.currentPosition,playing,1f)
                 if(last!=ms && (last<0 || track!=null || subtitle?.event(ms)!=subtitle?.event(last))){
                     withContext(Dispatchers.Default){
-                        track.renderFrame(surface,ms,subtitle)
+                        track.renderFrame(surface,ms,subtitle,aspect)
                     }
                     if(last<0)layer.enabled=true
                     last=ms

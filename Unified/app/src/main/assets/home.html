@@ -31,7 +31,7 @@ dialog:has(#subRows){width:min(800px,95vw)}#subRows .item b{overflow-wrap:anywhe
 .cinema button:active{outline:2px solid var(--p)}
 </style><body><div id="app"></div><dialog id="dlg"></dialog><script>
 const  $=id=>document.getElementById(id), app=$('app'), d=$('dlg'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const paths={play:'M7 4L21 12L7 20Z',pause:'M7 5V19M17 5V19',search:'M20 20L16 16M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10',friends:'M3 20V18Q3 14 9 14T15 18V20M13 7A4 4 0 1 1 5 7A4 4 0 1 1 13 7M16 4Q22 7 16 11M17 14Q22 15 21 20',heart:'M12 21L3 12C-2 4 7 0 12 6C17 0 26 4 21 12Z',plus:'M12 4V20M4 12H20',x:'M6 6L18 18M18 6L6 18',back:'M20 12H4M11 5L4 12L11 19',pc:'M2 4H22V17H2ZM12 17V21M8 21H16',file:'M2 6H9L11 8H22V20H2Z',down:'M12 3V16M6 10L12 16L18 10M4 18V21H20V18',next:'M8 5L15 12L8 19',list:'M4 6H20M4 12H20M4 18H20'}
+const paths={caption:'M3 4H21V20H3Z M5 11H8 M11 11H19 M5 15H13 M16 15H19',play:'M7 4L21 12L7 20Z',pause:'M7 5V19M17 5V19',search:'M20 20L16 16M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10',friends:'M3 20V18Q3 14 9 14T15 18V20M13 7A4 4 0 1 1 5 7A4 4 0 1 1 13 7M16 4Q22 7 16 11M17 14Q22 15 21 20',heart:'M12 21L3 12C-2 4 7 0 12 6C17 0 26 4 21 12Z',plus:'M12 4V20M4 12H20',x:'M6 6L18 18M18 6L6 18',back:'M20 12H4M11 5L4 12L11 19',pc:'M2 4H22V17H2ZM12 17V21M8 21H16',file:'M2 6H9L11 8H22V20H2Z',down:'M12 3V16M6 10L12 16L18 10M4 18V21H20V18',next:'M8 5L15 12L8 19',list:'M4 6H20M4 12H20M4 18H20'}
 const icon=k=>'<svg viewBox="0 0 24 24" fill="'+(k==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'
 const btn=(s,c,k='',cl='btn')=>'<button class="'+cl+'" onclick="'+c+'">'+(k?icon(k):'')+s+'</button>', item=(s,t,c,k='next',on=false)=>btn('<b>'+s+'<small>'+t+'</small></b>',c,k,'item'+(on?' active':''))
 let generation=__FILM__,hasFilm=generation>0
@@ -482,7 +482,7 @@ async function captionMenu(){
    captionFiles=state.files||[]
    const mode=state.pick||'auto',selected=mode==='auto'?state.auto:mode
    const status=state.error||(state.visible===false?'已隐藏 · '+(state.name||'无字幕'):state.name?(mode==='auto'?'自动匹配 · ':'手动选择 · ')+state.name:'未匹配到字幕')
-   const hint=captionFiles.length?'可选择内挂或同目录字幕。选择会随这部影片保存。':state.name?'正在使用随影片传来的字幕。':'支持 ASS、SSA、SRT、VTT。电脑串流请更新互联服务。头显本地视频可在首页「头显」中授权字幕所在目录。'
+   const hint=captionFiles.length?'可选择内挂或同目录字幕。选择会随影片保存，供片时同步给对方。':state.name?'正在使用随影片传来的字幕。':'支持 ASS、SSA、SRT、VTT。电脑串流请更新互联服务。头显本地视频可在首页「头显」中授权字幕所在目录。'
    modal('字幕轨道','<p style="overflow-wrap:anywhere">'+esc(status)+'</p><div class="actions">'+btn('自动匹配',"chooseCaption('auto')",'',mode==='auto'?'pill primary':'pill')+btn(state.visible===false?'显示字幕':'隐藏字幕',state.visible===false?"chooseCaption('show')":"chooseCaption('off')",'','pill')+btn('返回影院',"d.close();act('back')",'back','pill')+'</div><p>'+hint+'</p>'+(captionFiles.length?'<input id="subQuery" placeholder="搜索字幕文件名" oninput="filterCaptions()"><div class="scroll" id="subRows"></div>':''))
    if($('subRows')){
     for(const s of captionFiles){s.selected=s.id===selected;s.auto=s.id===state.auto}
@@ -495,7 +495,7 @@ async function captionMenu(){
 }
 function filterCaptions(){
  const q=normalize($('subQuery').value)
- $('subRows').innerHTML=captionFiles.map((x,i)=>normalize(x.name).includes(q)?item(esc(x.name),x.selected?'正在使用':x.auto?'自动匹配':'','chooseCaption('+i+')','file',x.selected):'').join('')||'<p>没有匹配的文件</p>'
+ $('subRows').innerHTML=captionFiles.map((x,i)=>normalize(x.name).includes(q)?item(esc(x.name),(x.selected?'正在使用 · ':x.auto?'自动匹配 · ':'')+'字幕轨道','chooseCaption('+i+')','caption',x.selected):'').join('')||'<p>没有匹配的文件</p>'
 }
 async function chooseCaption(value){
  const code=typeof value==='number'?captionFiles[value].id:value

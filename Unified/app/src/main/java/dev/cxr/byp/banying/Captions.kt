@@ -82,7 +82,7 @@ private fun selected(ctx:Context,uri:Uri,pick:String):JSONObject{
         return remote(ctx,uri.pathSegments[1],pick)
     val name=videoName(ctx.contentResolver,uri)
     val list=localFiles(ctx,uri,name)
-    val auto=list.firstOrNull()?.takeIf{score(name.substringBeforeLast('.'),it.name)>0}
+    val auto=list.firstOrNull()?.takeIf{score(name.substringBeforeLast('.'),it.name)>0 || (list.size==1 && part(name.substringBeforeLast('.')).isEmpty())}
     val chosen=if(pick=="auto")auto else list.find{it.id==pick}
     val result=JSONObject().put("auto",auto?.id.orEmpty()).put("files",JSONArray().apply{
         for(item in list)put(JSONObject().put("name",item.name).put("id",item.id))
@@ -162,7 +162,9 @@ class Captions(private val ctx:Context){
     fun toggle(){ visible=!visible }
     fun status()=JSONObject(info.toString()).put("visible",visible)
     fun dispose(){scope.cancel();track?.close()}
-    fun bind(uri:Uri?,shared:JSONObject?=null){
+    private var onSelection:((ByteArray)->Unit)?=null
+    fun bind(uri:Uri?,shared:JSONObject?=null,share:((ByteArray)->Unit)?=null){
+        onSelection=share
         job?.cancel();track?.close();source=uri;incoming=shared;track=null
         key=uri?.let{uid(it.toString())}.orEmpty()
         choose(prefs.getString(key,"auto")?.takeUnless{it=="off"}?:"auto",false)
@@ -173,6 +175,7 @@ class Captions(private val ctx:Context){
         job?.cancel()
         val uri=source
         val shared=incoming
+        val publish=onSelection.takeIf{save && uri!=null}
         info=JSONObject().put("loading",true)
         job=scope.launch{
             val result=withContext(Dispatchers.IO){
@@ -186,13 +189,17 @@ class Captions(private val ctx:Context){
                         obj.put("error","字幕格式无法解析，请选择其他文件")
                         null
                     }
-                    obj to decoded
+                    val packet=if(publish!=null && decoded!=null)
+                        packSharedTrack(JSONObject().put("rows",JSONArray()),JSONObject().put("name",obj.getString("name")).put("content",data))
+                        else null
+                    Triple(obj,decoded,packet)
                 }.onFailure{Log.w("BanSub","caption load failed "+it.javaClass.simpleName)}.getOrNull()
             }
             if(result==null){
                 info=JSONObject().put("error","字幕读取失败，请重试或更换文件")
             }else{
                 track?.close();info=result.first;track=result.second
+                result.third?.let{publish?.invoke(it)}
                 if(save&&!info.has("error")&&key.isNotEmpty())prefs.edit().putString(key,pick).apply()
             }
         }
