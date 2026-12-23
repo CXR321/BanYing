@@ -46,11 +46,13 @@ class CanvasTest {
             main{player.seek(shot.start.toInt()-1200);player.start()}
             renderer.canvas(shot,checkNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)))
             val start=android.os.SystemClock.elapsedRealtime()
+            val full=InstrumentationRegistry.getArguments().getString("fullShot")=="yes"
+            val until=if(full)shot.end+150 else shot.start+1000
             var before=-1
             while(true){
                 var ms=0
                 main{ms=player.currentPosition}
-                if(ms>=shot.start+1000)break
+                if(ms>=until)break
                 check(android.os.SystemClock.elapsedRealtime()-start<20000){"seek stalled at $ms"}
                 if(ms>=shot.start && before<0)before=draws.get()
                 renderer.tick(ms,1f)
@@ -60,12 +62,13 @@ class CanvasTest {
             Thread.sleep(350)
             val count=draws.get()
             Thread.sleep(160)
-            check(failed.get()==null && before>0 && count-before>35 && count==draws.get()){"frames=$count before=$before error=${failed.get()}"}
+            val span=if(full)shot.end-shot.start else 1000.0
+            check(failed.get()==null && before>0 && count-before>=span*.035 && count-before<=span*.052+4 && count==draws.get()){"frames=$count before=$before error=${failed.get()}"}
             renderer.canvas(null,null)
             main{player.start()}
             Thread.sleep(750)
             check(draws.get()>count+4)
-            android.util.Log.i("BanPan","relayed frames in 1s=${count-before} paused=true original resumed=true")
+            android.util.Log.i("BanPan","relayed frames over ${span}ms=${count-before} paused=true original resumed=true")
         }finally{
             main{player.release()}
             renderer.close()

@@ -79,7 +79,9 @@ internal const val SUB_PAGE=65536
 internal fun subOffset(revision:Int,page:Int)=-2L-revision.toLong()*256-page
 
 class RemoteMovie(private val room:Room,private val film:Film):android.media.MediaDataSource(){
+    @get:JvmName("getHasCanvasSource")
     internal val hasCanvasSource get()=film.pan
+    @JvmName("canvas")
     internal fun canvas(name:String,ms:Int)=room.canvases.request(film,name,ms)
     private val pageSize=256*1024
     private val cache=object:LinkedHashMap<Long,ByteArray>(16,0.75f,true){

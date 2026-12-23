@@ -17,6 +17,8 @@ internal class PanGpu(private val compile:(String)->Int,private val swap:()->Uni
     private var speed=0f
     private var frames=0
     private var began=0L
+    private var cadence:PanCadence?=null
+    private var previous=Double.NEGATIVE_INFINITY
     private fun report(){
         if(frames>0)android.util.Log.i("BanPan","drawn=$frames elapsedMs=${SystemClock.elapsedRealtime()-began}")
         frames=0
@@ -55,6 +57,7 @@ internal class PanGpu(private val compile:(String)->Int,private val swap:()->Uni
                 }
             }
             check(glGetError()==GL_NO_ERROR)
+            cadence=PanCadence(next.start,next.end,next.fps)
             shot=next
         }finally{bitmap.recycle()}
     }
@@ -66,7 +69,7 @@ internal class PanGpu(private val compile:(String)->Int,private val swap:()->Uni
         }
     }
     fun clear(release:Boolean=false){
-        clock.removeFrameCallback(callback);queued=false;shot=null
+        clock.removeFrameCallback(callback);queued=false;shot=null;cadence=null
         if(drawing){report();drawing=false;if(!release)restore()}
         if(program!=0){
             glDeleteTextures(2,textures,0)
@@ -81,6 +84,14 @@ internal class PanGpu(private val compile:(String)->Int,private val swap:()->Uni
             if(drawing){report();drawing=false;restore()}
             return
         }
+        val sample=checkNotNull(cadence).sample(t)
+        // Keep checking the playback clock every vsync. A repeated slot needs
+        // neither a draw nor a buffer swap. Do not replay missed slots.
+        if(drawing && sample<=previous && previous-t<100){
+            queued=true;clock.postFrameCallback(callback)
+            return
+        }
+        previous=sample
         glBindFramebuffer(GL_FRAMEBUFFER,0)
         glViewport(0,0,3840,2160)
         glUseProgram(program)
@@ -88,8 +99,8 @@ internal class PanGpu(private val compile:(String)->Int,private val swap:()->Uni
             glActiveTexture(GL_TEXTURE0+i)
             glBindTexture(GL_TEXTURE_2D,textures[i])
         }
-        glUniform1f(glGetUniformLocation(program,"pos"),s.position(t))
-        if(!drawing)android.util.Log.i("BanPan","canvas start ${s.start} at $t")
+        glUniform1f(glGetUniformLocation(program,"pos"),s.position(sample))
+        if(!drawing)android.util.Log.i("BanPan","canvas start ${s.start} at $t target=${2*s.fps} rampMs=${5000/s.fps}")
         if(!drawing)began=SystemClock.elapsedRealtime()
         frames++
         drawing=true
