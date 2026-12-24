@@ -19,6 +19,17 @@ setTimeout(async()=>{
  assert.equal(data.votes.length,1);assert.equal(data.votes[0].label,'still')
  assert.equal((await fetch(url+'/manage',{headers,method:'POST'})).status,404)
  assert.equal((await (await fetch(url+'/list')).json()).votes.length,0)
+ const local='http://127.0.0.1:39454'
+ const summary=await (await fetch(local+'/list')).json()
+ assert.equal(summary.episodes[0].people,1)
+ assert.equal(summary.episodes[0].covered,1)
+ const set=cmd=>fetch(local+'/manage',{method:'POST',headers:{...headers,'X-Command':cmd,'X-Video':'m0'}})
+ await set('close')
+ assert.equal((await (await fetch(url+'/list',{headers})).json()).episodes.length,0)
+ assert.equal((await fetch(url+'/clip/123',{headers})).status,404)
+ assert.equal((await fetch(url+'/vote',{method:'POST',headers,body:JSON.stringify({id:'123',label:'no',reason:''})})).status,410)
+ await set('open')
+ assert.equal((await (await fetch(url+'/list',{headers})).json()).episodes[0].mine,1)
  console.log('vote, revise, reject, export, separation OK')
  }finally{proc.kill()}
 },800)

@@ -2,16 +2,17 @@
 <title>番映 · 镜头标注</title>
 <style>
 *{box-sizing:border-box}body{background:#101216;color:#e6e9ee;font:16px/1.6 system-ui;margin:auto;width:min(100% - 32px,1020px);padding:3vh 0}header,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}b{color:#83efcf}small,p{color:#a1a9bb}progress{width:100%;accent-color:#83efcf;height:5px}video{width:100%;max-height:51vh;background:black;border-radius:16px;margin:12px auto;display:block}button,input{background:#21252e;color:inherit;padding:12px 16px;border:1px solid #333a45;border-radius:12px;font:inherit;cursor:pointer}button:hover,button.active{color:#102119;background:#83efcf}input{flex:1;min-width:100px;cursor:text}section{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}section button{font-weight:600}button:disabled{opacity:.35}#msg{color:#ffc28b}#zone{color:#83efcf}@media(max-width:650px){section{grid-template-columns:1fr 1fr}body{font-size:14px}button{padding:9px}}
+#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:16px}.card{display:flex;flex-direction:column;gap:8px;background:linear-gradient(145deg,#222935,#191c24);border:1px solid #343b48;border-radius:18px;padding:20px}.card h3{margin:4px 0;line-height:1.4}.line{display:flex;align-items:center;justify-content:space-between;gap:8px}.card .line:last-child{margin-top:auto;padding-top:10px}.card button{background:#85f3ce;color:#17241f;padding:8px 15px;font-weight:600}.card button.sub{background:transparent;color:#bdc6d5;font-weight:400}.closed{opacity:.73}.closed b{color:#ffbb87}#strip{display:flex;gap:6px;overflow:auto;padding:10px 0}#strip button{white-space:nowrap;padding:6px 14px}#grid progress{height:8px}button:disabled{cursor:default}aside button{padding:8px 12px}
 </style>
 <header><strong><b>◩　番映</b>　/　镜头标注</strong><span id="count"></span></header>
-<progress id="bar"></progress><div id="msg"></div>
-<aside hidden style="padding:12px;background:#191d24;border-radius:16px;margin:8px 0">
-<nav><strong id="stats">本机管理</strong><button id="recent">更新最近观看</button><button id="export">导出标注</button><button id="toggle">开启外网分享</button></nav>
+<progress hidden id="bar"></progress><div id="msg"></div>
+<div id="desk"><aside hidden style="padding:12px;background:#191d24;border-radius:16px;margin:8px 0">
+<nav><strong id="stats">本机管理</strong><button id="recent">更新最近观看</button><button id="export">导出标注</button><button id="direct">IPv6 直连</button><button id="toggle">开启外网分享</button></nav>
 <nav id="share" style="display:none;margin-top:10px"><input readonly id="url"><button id="copy">复制网址</button></nav>
-<small id="status"></small><small>　任何拿到网址的人均可标注全部候选片段。关闭分享后网址失效。</small>
+<nav id="ipbox" style="display:none;margin:10px 0"><input readonly id="ipurl"><button id="ipcopy">复制网址</button></nav><details><summary>IPv6 连接设置</summary><p>先开启直连。朋友有 IPv6 仍无法访问时，可允许 Windows 接收入站连接。只放行当前 IPv6 地址上 Node 的 TCP 39148 访客端口。需要管理员确认，校园网仍可能拦截。</p><button id="allow">放行访客端口</button> <button id="remove">关闭直连并撤销放行</button></details><small id="status"></small><small>　任何拿到网址的人均可标注已开放的视频。IPv6 直连和中转可分别关闭。</small>
 </aside>
-<nav><select id="episodes" style="max-width:100%;background:#21252e;color:white;font-size:16px;border-radius:10px;padding:8px"></select><small id="episode"></small></nav>
-<main hidden>
+<h2>最近观看</h2><p>选择一话，逐个判断候选镜头。最近播放的视频排在前面。</p><div id="grid"></div></div>
+<main hidden><nav><button id="back">← 视频列表</button><strong id="episode"></strong></nav><div id="strip"></div>
 <video muted playsinline controls loop></video>
 <nav><span id="zone"></span><div><button id="repeat">重看选段</button> <button id="slow">0.5× 慢放</button></div></nav>
 <h3>这个镜头适合插帧吗？</h3>
@@ -23,7 +24,7 @@
 <script>
 const $=id=>document.getElementById(id),v=document.querySelector('video'),buttons=[...document.querySelectorAll('section button')],labels=['scene','still','no','unsure']
 let clips,votes,i,saving=false
-async function request(url,opts){const r=await fetch(url,opts);if(!r.ok)throw Error();return r.json()}
+async function request(url,opts){const r=await fetch(url,opts);if(!r.ok)throw Error(String(r.status));return r.json()}
 function show(n){
  if(saving)return
  i=(n+clips.length)%clips.length
@@ -33,54 +34,113 @@ function show(n){
  $('msg').textContent=done===clips.length?'全部完成，感谢你的判断。':''
  $('reason').value=vote?.reason||''
  buttons.forEach((b,j)=>b.classList.toggle('active',labels[j]===vote?.label))
- v.src='/clip/'+c.id;v.play().catch(()=>{})
+ drawStrip();v.src='/clip/'+c.id;v.play().catch(()=>{})
 }
-v.ontimeupdate=()=>{const c=clips[i],t=v.currentTime;$('zone').textContent=(t>=c.start&&t<c.end?'● 判断区间':'○ 前后参考')+'　'+t.toFixed(2)+'s / '+c.start.toFixed(2)+'–'+c.end.toFixed(2)+'s';$('zone').style.color=t>=c.start&&t<c.end?'':'#aaa'}
+v.ontimeupdate=()=>{if(!clips)return;const c=clips[i],t=v.currentTime;$('zone').textContent=(t>=c.start&&t<c.end?'● 判断区间':'○ 前后参考')+'　'+t.toFixed(2)+'s / '+c.start.toFixed(2)+'–'+c.end.toFixed(2)+'s';$('zone').style.color=t>=c.start&&t<c.end?'':'#aaa'}
 $('prev').onclick=()=>show(i-1);$('next').onclick=()=>show(i+1)
 $('repeat').onclick=()=>{v.currentTime=clips[i].start;v.play()}
 $('slow').onclick=()=>{v.playbackRate=v.playbackRate===1?.5:1;$('slow').textContent=v.playbackRate===1?'0.5× 慢放':'恢复原速'}
 buttons.forEach((b,j)=>b.onclick=async()=>{
- if(saving||v.readyState<2)return
+ if(!clips||saving||v.readyState<2)return
  const row={id:clips[i].id,label:labels[j],reason:$('reason').value}
  saving=true
  try{await request('/vote',{method:'POST',headers:{'X-Label':'1'},body:JSON.stringify(row)})
  votes.set(row.id,row);saving=false
  let k=1;while(k<clips.length&&votes.has(clips[(i+k)%clips.length].id))k++
  show(i+k)
- }catch{saving=false;$('msg').textContent='未保存，请检查连接并重试'}
+ }catch(e){saving=false;$('msg').textContent=e.message==='410'?'这一话已关闭，请返回视频列表':'未保存，请检查连接并重试'}
 })
 onkeydown=e=>{if(!clips||e.target.tagName==="SELECT"||e.target.tagName==='INPUT'||e.repeat)return;if(e.key===' '){e.preventDefault();v.paused?v.play():v.pause()}else if(/^[1-4]$/.test(e.key))buttons[+e.key-1].click()}
 
-let active=false
-async function manage(cmd=''){
- const r=await request('/manage',{method:'POST',headers:{'X-Label':'1','X-Command':cmd}})
- active=r.active
- $('toggle').textContent=active?'关闭外网分享':'开启外网分享'
- $('recent').disabled=r.syncing
+let active=false,direct=false,admin=false,selection='',snapshot=''
+const main=document.querySelector('main'),desk=$('desk')
+async function manage(cmd='',id=''){
+ const r=await request('/manage',{method:'POST',headers:{'X-Label':'1','X-Command':cmd,'X-Video':id}})
+ active=r.active;direct=!!r.directUrl
+ $('toggle').textContent=active?'关闭中转':r.retry?'稍后重试 '+r.retry+'s':'Cloudflare 分享'
+ $('toggle').disabled=!!r.retry
+ $('direct').textContent=direct?'关闭直连':'IPv6 直连'
+ $('direct').disabled=!r.ip&&!direct
+ $('allow').disabled=!direct; $('recent').disabled=r.syncing
  $('stats').textContent='累计 '+r.total+' 条标注'
  $('share').style.display=r.url?'flex':'none'
+ $('ipbox').style.display=direct?'flex':'none'
  if($('url').value!==r.url)$('url').value=r.url
- $('status').textContent=r.status
+ if($('ipurl').value!==r.directUrl)$('ipurl').value=r.directUrl
+ $('status').textContent=[r.report,r.status].filter(Boolean).join(' · ')
+ if(cmd==='close'||cmd==='open')await home()
+}
+function element(tag,text,cls=''){
+ const el=document.createElement(tag);el.textContent=text;el.className=cls;return el
+}
+function openEpisode(ep,r){
+ selection=ep.id;main.hidden=false;desk.hidden=true;$('bar').hidden=false
+ clips=r.clips.filter(c=>c.video===ep.id)
+ votes=new Map(r.votes.map(v=>[v.clip,v]))
+ show(Math.max(0,clips.findIndex(c=>!votes.has(c.id))))
+ window.scrollTo(0,0)
+}
+function drawStrip(){
+ const frag=document.createDocumentFragment()
+ clips.forEach((c,n)=>{
+  const b=element('button',(votes.has(c.id)?'✓ ':'')+String(n+1).padStart(2,'0'),n===i?'active':'')
+  b.onclick=()=>show(n);frag.append(b)
+ })
+ $('strip').replaceChildren(frag)
+}
+async function home(){
+ const r=await request('/list')
+ if(selection)return
+ admin=r.admin
+ const signature=JSON.stringify(r.episodes)
+ if(snapshot===signature)return
+ snapshot=signature
+ const fragment=document.createDocumentFragment()
+ $('count').textContent=r.episodes.length+' 个视频'
+ $('msg').textContent=r.episodes.length?'':'暂无开放的任务'
+ r.episodes.forEach((ep,n)=>{
+  const card=element('article','','card'+(ep.closed?' closed':''))
+  const head=element('div','','line')
+  head.append(element('small',String(n+1).padStart(2,'0')),element('b',ep.closed?'已关闭':!ep.total?'暂无候选':admin?ep.covered===ep.total?'全覆盖':ep.covered?'标注中':'待标注':ep.mine===ep.total?'已完成':'可标注'))
+  const meter=element('progress','');meter.max=ep.total||1;meter.value=admin?ep.covered:ep.mine
+  const text=admin?ep.people+' 人 · '+ep.count+' 条标注 · 覆盖 '+ep.covered+' / '+ep.total+' 个镜头':'我的进度　'+ep.mine+' / '+ep.total+' 个镜头'
+  const actions=element('div','','line')
+  const enter=element('button',!ep.total?'等待候选':ep.mine?'继续查看':'进入标注')
+  enter.disabled=!ep.total;enter.onclick=()=>openEpisode(ep,r)
+  actions.append(enter)
+  if(admin){
+   const sw=element('button',ep.closed?'重新开放':'关闭本话','sub')
+   sw.onclick=async()=>{sw.disabled=true;try{await manage(ep.closed?'open':'close',ep.id)}finally{sw.disabled=false}}
+   actions.append(sw)
+  }
+  card.append(head,element('h3',ep.series),element('small',text),meter)
+  if(ep.last)card.append(element('small','最近提交 '+new Date(ep.last).toLocaleString('zh-CN')))
+  card.append(actions);fragment.append(card)
+ })
+ $('grid').replaceChildren(fragment)
+}
+$('back').onclick=()=>{
+ if(saving)return
+ v.pause();v.removeAttribute('src');v.load();main.hidden=true;desk.hidden=false
+ $('bar').hidden=true;selection='';clips=null;snapshot='';home()
 }
 ;(async()=>{
- const r=await request('/list')
- if(r.admin){
+ await home()
+ if(admin){
   document.querySelector('aside').hidden=false
   $('toggle').onclick=()=>manage(active?'stop':'start')
+  $('direct').onclick=()=>{
+   if(direct||confirm('只向访客开放候选视频及匿名提交。IPv6 直连使用未加密 HTTP，任何能连接该地址的人都可访问。确认开启？'))manage(direct?'disconnect':'direct')
+  }
   $('recent').onclick=()=>manage('recent')
+  $('allow').onclick=()=>manage('allow')
+  $('remove').onclick=()=>manage('remove')
   $('export').onclick=()=>manage('export')
-  $('copy').onclick=async()=>{await navigator.clipboard.writeText($('url').value);$('copy').textContent='已复制';setTimeout(()=>$('copy').textContent='复制网址',1600)}
-  await manage();setInterval(()=>manage().catch(()=>{}),2000)
+  for(const [btn,id] of [['copy','url'],['ipcopy','ipurl']])$(btn).onclick=async()=>{
+   await navigator.clipboard.writeText($(id).value);$(btn).textContent='已复制';setTimeout(()=>$(btn).textContent='复制网址',1600)
+  }
+  await manage();setInterval(()=>manage().catch(()=>{}),3000)
  }
- votes=new Map(r.votes.map(v=>[v.clip,v]))
- if(!r.clips.length){$('msg').textContent='暂无片段';return}
- const menu=$('episodes')
- menu.add(new Option('全部镜头 · 最近观看优先',''))
- for(const name of new Set(r.clips.map(c=>c.series)))menu.add(new Option(name,name))
- menu.onchange=()=>{
-  clips=r.clips.filter(c=>!menu.value||c.series===menu.value)
-  show(Math.max(0,clips.findIndex(c=>!votes.has(c.id))))
- }
- document.querySelector('main').hidden=false;menu.onchange()
+ setInterval(()=>{if(!selection)home().catch(()=>{})},10000)
 })().catch(()=>$('msg').textContent='连接失败，请刷新页面或联系组织者。')
 </script></html>
