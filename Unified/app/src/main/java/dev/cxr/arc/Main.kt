@@ -179,8 +179,9 @@ fun Cinema() {
         }
     }
     LaunchedEffect(generation,current){side.captions.bind(episodes[current].uri)}
+    val below=side.captions.below && side.captions.visible && side.captions.track!=null
     val subtitle=side.captions.track.takeIf{side.captions.visible}
-    LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,aspect,ready,generation,current){
+    LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,below,aspect,ready,generation,current){
         val layer=dmEntity?:return@LaunchedEffect
         layer.enabled=false
         val surface=dmBuffer?.acquireSurface()?:return@LaunchedEffect
@@ -194,7 +195,7 @@ fun Cinema() {
                 val ms=clock.position(mp.currentPosition,playing,speed)
                 if(last!=ms && (last<0 || track!=null || subtitle?.event(ms)!=subtitle?.event(last))){
                     withContext(Dispatchers.Default){
-                        track.renderFrame(surface,ms,subtitle,aspect)
+                        track.renderFrame(surface,ms,subtitle,aspect,below)
                     }
                     if(last<0)layer.enabled=true
                     last=ms
@@ -330,7 +331,7 @@ fun Cinema() {
         Log.i("ArcCinema","curve=$curve")
     }
     LaunchedEffect(visible,remote){ remote?.enabled=visible }
-    dev.cxr.arc.Projection(carrier,shift,transform,dmTransform,hit,remote,zoom,distance,aspect,actualCurve,panelWidth,empty,browsing,settings,screenDrag)
+    dev.cxr.arc.Projection(carrier,shift,transform,dmTransform,hit,remote,zoom,distance,aspect,actualCurve,panelWidth,empty,browsing,settings,screenDrag,below)
     LaunchedEffect(hall,distance,zoom){
         // Enlarge the 16 m backdrop with the screen, including its corners.
         hall?.room?.components?.get(TransformComponent::class.java)?.setScaleVector(Vector3(maxOf(1f,(distance+zoom*3f)/1350f)))

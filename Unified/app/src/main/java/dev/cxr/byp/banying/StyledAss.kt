@@ -87,12 +87,13 @@ internal class StyledAss(bytes:ByteArray){
         return occupiesTop()
     }
     private fun occupiesTop()=used>0
-    fun draw(canvas:Canvas,ms:Int){
+    fun draw(canvas:Canvas,ms:Int,below:Boolean=false){
         prepare(ms)
         frame?.images?.forEach{image->
             val mask=image.bitmap?:return@forEach
             paint.color=((255-(image.color and 255)) shl 24) or (image.color ushr 8)
-            canvas.drawBitmap(mask,image.x.toFloat(),image.y.toFloat(),paint)
+            val offset=if(below && image.y+image.h/2>=810)270f else 0f
+            canvas.drawBitmap(mask,image.x.toFloat(),image.y+offset,paint)
         }
     }
     fun close(){discard(frame,null);frame=null;renderer.release();track.release();ass.release()}

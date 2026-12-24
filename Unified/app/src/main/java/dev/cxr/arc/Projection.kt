@@ -8,7 +8,7 @@ import kotlin.math.*
 @Composable
 internal fun Projection(carrier:Entity,shift:ScreenShift,transform:TransformComponent?,dmTransform:TransformComponent?,hit:Entity,
     remote:Entity?,zoom:Int,distance:Int,aspect:Float,curve:Int,panelWidth:Float,
-    empty:Boolean,browsing:Boolean,settings:Boolean,screenDrag:Boolean){
+    empty:Boolean,browsing:Boolean,settings:Boolean,screenDrag:Boolean,below:Boolean){
     // Match screens.cjs: a 64° mesh at 3 m. Scale all three axes about
     // its centre so zoom changes the physical size without moving the centre.
     val scale=zoom/100f
@@ -40,10 +40,14 @@ internal fun Projection(carrier:Entity,shift:ScreenShift,transform:TransformComp
             input.setPosition(Vector3(x*z,y*z,-z))
         }
     }
-    LaunchedEffect(transform,dmTransform,scale,depth,aspect,curve,settings){
+    LaunchedEffect(transform,dmTransform,scale,depth,aspect,curve,settings,below){
         val xyz=Vector3(scale,scale*16f/(9f*aspect),scale)
         transform?.apply{setPosition(Vector3(0f,0f,-depth));setScaleVector(xyz)}
-        dmTransform?.apply{setPosition(Vector3(0f,0f,-depth+maxOf(.006f,depth*.001f)));setScaleVector(xyz)}
+        val extra=if(below)0.25f else 0f
+        dmTransform?.apply{
+            setPosition(Vector3(0f,-extra*halfWidth/aspect,-depth+maxOf(.006f,depth*.001f)))
+            setScaleVector(Vector3(scale,scale*16f/(9f*aspect)*(1+extra),scale))
+        }
         hit.components[TransformComponent::class.java]?.apply{
             val z=if(settings)1.5f else depth+.1f
             val x=if(arc==0.0)halfWidth else (radius*sin(arc)).toFloat()*scale

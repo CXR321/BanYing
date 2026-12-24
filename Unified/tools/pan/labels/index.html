@@ -1,0 +1,86 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>番映 · 镜头标注</title>
+<style>
+*{box-sizing:border-box}body{background:#101216;color:#e6e9ee;font:16px/1.6 system-ui;margin:auto;width:min(100% - 32px,1020px);padding:3vh 0}header,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}b{color:#83efcf}small,p{color:#a1a9bb}progress{width:100%;accent-color:#83efcf;height:5px}video{width:100%;max-height:51vh;background:black;border-radius:16px;margin:12px auto;display:block}button,input{background:#21252e;color:inherit;padding:12px 16px;border:1px solid #333a45;border-radius:12px;font:inherit;cursor:pointer}button:hover,button.active{color:#102119;background:#83efcf}input{flex:1;min-width:100px;cursor:text}section{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}section button{font-weight:600}button:disabled{opacity:.35}#msg{color:#ffc28b}#zone{color:#83efcf}@media(max-width:650px){section{grid-template-columns:1fr 1fr}body{font-size:14px}button{padding:9px}}
+</style>
+<header><strong><b>◩　番映</b>　/　镜头标注</strong><span id="count"></span></header>
+<progress id="bar"></progress><div id="msg"></div>
+<aside hidden style="padding:12px;background:#191d24;border-radius:16px;margin:8px 0">
+<nav><strong id="stats">本机管理</strong><button id="recent">更新最近观看</button><button id="export">导出标注</button><button id="toggle">开启外网分享</button></nav>
+<nav id="share" style="display:none;margin-top:10px"><input readonly id="url"><button id="copy">复制网址</button></nav>
+<small id="status"></small><small>　任何拿到网址的人均可标注全部候选片段。关闭分享后网址失效。</small>
+</aside>
+<nav><select id="episodes" style="max-width:100%;background:#21252e;color:white;font-size:16px;border-radius:10px;padding:8px"></select><small id="episode"></small></nav>
+<main hidden>
+<video muted playsinline controls loop></video>
+<nav><span id="zone"></span><div><button id="repeat">重看选段</button> <button id="slow">0.5× 慢放</button></div></nav>
+<h3>这个镜头适合插帧吗？</h3>
+<small>只判断绿色提示的区间。匀速平移且画面内部基本静止时适合。人物动作、明显视差、切镜或缩放通常不适合。</small>
+<section><button>1　纯风景适合</button><button>2　含静止人物适合</button><button>3　不适合</button><button>4　拿不准</button></section>
+<nav><button id="prev">← 上一段</button><input id="reason" maxlength="120" placeholder="选填理由，先填写再点选项保存"><button id="next">跳过 →</button></nav>
+<p>点选后自动保存到组织者电脑，可返回改判。空格播放或暂停，数字键 1–4 标注。</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),v=document.querySelector('video'),buttons=[...document.querySelectorAll('section button')],labels=['scene','still','no','unsure']
+let clips,votes,i,saving=false
+async function request(url,opts){const r=await fetch(url,opts);if(!r.ok)throw Error();return r.json()}
+function show(n){
+ if(saving)return
+ i=(n+clips.length)%clips.length
+ const c=clips[i];$('episode').textContent=c.series;const vote=votes.get(c.id)
+ const done=clips.filter(c=>votes.has(c.id)).length; $('count').textContent='镜头 '+(i+1)+' / '+clips.length+'　已标 '+done
+ $('bar').max=clips.length;$('bar').value=done
+ $('msg').textContent=done===clips.length?'全部完成，感谢你的判断。':''
+ $('reason').value=vote?.reason||''
+ buttons.forEach((b,j)=>b.classList.toggle('active',labels[j]===vote?.label))
+ v.src='/clip/'+c.id;v.play().catch(()=>{})
+}
+v.ontimeupdate=()=>{const c=clips[i],t=v.currentTime;$('zone').textContent=(t>=c.start&&t<c.end?'● 判断区间':'○ 前后参考')+'　'+t.toFixed(2)+'s / '+c.start.toFixed(2)+'–'+c.end.toFixed(2)+'s';$('zone').style.color=t>=c.start&&t<c.end?'':'#aaa'}
+$('prev').onclick=()=>show(i-1);$('next').onclick=()=>show(i+1)
+$('repeat').onclick=()=>{v.currentTime=clips[i].start;v.play()}
+$('slow').onclick=()=>{v.playbackRate=v.playbackRate===1?.5:1;$('slow').textContent=v.playbackRate===1?'0.5× 慢放':'恢复原速'}
+buttons.forEach((b,j)=>b.onclick=async()=>{
+ if(saving||v.readyState<2)return
+ const row={id:clips[i].id,label:labels[j],reason:$('reason').value}
+ saving=true
+ try{await request('/vote',{method:'POST',headers:{'X-Label':'1'},body:JSON.stringify(row)})
+ votes.set(row.id,row);saving=false
+ let k=1;while(k<clips.length&&votes.has(clips[(i+k)%clips.length].id))k++
+ show(i+k)
+ }catch{saving=false;$('msg').textContent='未保存，请检查连接并重试'}
+})
+onkeydown=e=>{if(!clips||e.target.tagName==="SELECT"||e.target.tagName==='INPUT'||e.repeat)return;if(e.key===' '){e.preventDefault();v.paused?v.play():v.pause()}else if(/^[1-4]$/.test(e.key))buttons[+e.key-1].click()}
+
+let active=false
+async function manage(cmd=''){
+ const r=await request('/manage',{method:'POST',headers:{'X-Label':'1','X-Command':cmd}})
+ active=r.active
+ $('toggle').textContent=active?'关闭外网分享':'开启外网分享'
+ $('recent').disabled=r.syncing
+ $('stats').textContent='累计 '+r.total+' 条标注'
+ $('share').style.display=r.url?'flex':'none'
+ if($('url').value!==r.url)$('url').value=r.url
+ $('status').textContent=r.status
+}
+;(async()=>{
+ const r=await request('/list')
+ if(r.admin){
+  document.querySelector('aside').hidden=false
+  $('toggle').onclick=()=>manage(active?'stop':'start')
+  $('recent').onclick=()=>manage('recent')
+  $('export').onclick=()=>manage('export')
+  $('copy').onclick=async()=>{await navigator.clipboard.writeText($('url').value);$('copy').textContent='已复制';setTimeout(()=>$('copy').textContent='复制网址',1600)}
+  await manage();setInterval(()=>manage().catch(()=>{}),2000)
+ }
+ votes=new Map(r.votes.map(v=>[v.clip,v]))
+ if(!r.clips.length){$('msg').textContent='暂无片段';return}
+ const menu=$('episodes')
+ menu.add(new Option('全部镜头 · 最近观看优先',''))
+ for(const name of new Set(r.clips.map(c=>c.series)))menu.add(new Option(name,name))
+ menu.onchange=()=>{
+  clips=r.clips.filter(c=>!menu.value||c.series===menu.value)
+  show(Math.max(0,clips.findIndex(c=>!votes.has(c.id))))
+ }
+ document.querySelector('main').hidden=false;menu.onchange()
+})().catch(()=>$('msg').textContent='连接失败，请刷新页面或联系组织者。')
+</script></html>

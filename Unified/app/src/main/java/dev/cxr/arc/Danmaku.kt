@@ -118,17 +118,17 @@ class OverlayClock{
     }
 }
 internal fun overlayWidth(aspect:Float)=(1080f*aspect).takeIf{it.isFinite() && it>0}?:1920f
-fun Timeline?.renderFrame(surface:android.view.Surface,ms:Int,sub:dev.cxr.byp.banying.CaptionTrack?=null,aspect:Float=16f/9f){
+fun Timeline?.renderFrame(surface:android.view.Surface,ms:Int,sub:dev.cxr.byp.banying.CaptionTrack?=null,aspect:Float=16f/9f,below:Boolean=false){
     val canvas=surface.lockCanvas(null)
     try{
         canvas.drawColor(0,PorterDuff.Mode.CLEAR)
-        // The mesh already follows the film aspect. Use square logical pixels.
-        val width=overlayWidth(aspect)
-        canvas.scale(canvas.width/width,canvas.height/1080f)
+        // Mild optical width correction for scope films, neutral at 16:9.
+        val width=overlayWidth(aspect)/(1f+((aspect-16f/9f)*.18f).coerceIn(0f,.12f))
+        canvas.scale(canvas.width/width,canvas.height/(if(below)1350f else 1080f))
         val margin=(width-1920f)/2
         canvas.translate(margin,0f)
         if(sub!=null){canvas.save();canvas.clipRect(-margin,0f,width-margin,860f)}
         if(this!=null){sub?.maskTop(canvas,ms);canvas.translate(-margin,0f);draw(canvas,ms,width)}
-        if(sub!=null){canvas.restore();sub.draw(canvas,ms)}
+        if(sub!=null){canvas.restore();sub.draw(canvas,ms,below)}
     }finally{surface.unlockCanvasAndPost(canvas)}
 }

@@ -10,6 +10,7 @@ import android.widget.Toast
 import org.json.*
 import java.io.ByteArrayInputStream
 import dev.cxr.duo.Lobby
+import dev.cxr.duo.SharedShelf
 
 class Home:Activity(){
     companion object {
@@ -163,6 +164,8 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
         }
     }
     @Volatile private var catalog:Map<String,Long> = emptyMap()
+    private var staging=""
+    private val staged=linkedMapOf<Int,Pair<String,MutableList<SharedShelf.Episode>>>()
     private val validId=Regex("[a-f0-9-]{36}")
     private fun reply(data:ByteArray,mime:String="application/json")=WebResourceResponse(mime,"utf-8",ByteArrayInputStream(data))
     private fun json(obj:Any)=reply(obj.toString().toByteArray())
@@ -274,6 +277,55 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                     }
                     return json(JSONObject().put("removed",num))
                 }
+                "/cast"->return json(CastLookup.query(arg("kind"),arg("value"),arg("page").toInt()))
+                "/peer"->{
+                    val peer=room?:return bad()
+                    var token=""
+                    when(arg("mode")){
+                        "stop"->synchronized(staged){
+                            staging="";staged.clear();peer.replaceShelf(emptyList())
+                        }
+                        "begin"->synchronized(staged){
+                            staged.clear()
+                            staging=java.util.UUID.randomUUID().toString()
+                            token=staging
+                        }
+                        "append","finish"->synchronized(staged){
+                            require(staging.isNotBlank() && staging==arg("key"))
+                            if(arg("mode")=="finish"){
+                                check(staged.isNotEmpty())
+                                peer.replaceShelf(staged.values.map{SharedShelf.Series(it.first,it.second.toList())})
+                                staged.clear();staging=""
+                            }else{
+                                val rows=JSONArray(arg("rows"))
+                                require(rows.length() in 1..48)
+                                for(i in 0 until rows.length()){
+                                    val row=rows.getJSONArray(i)
+                                    val id=row.getString(3)
+                                    val num=row.optLong(4,0)
+                                    if(!validId.matches(id))continue
+                                    val size=catalog[id]?:0L
+                                    val source=when{
+                                        num>0 && link.files.values.any{ContentUris.parseId(it)==num}->"videos/$num"
+                                        size>0 && link.stream?.isClosed==false->"stream/$id/$size"
+                                        else->continue
+                                    }
+                                    val group=staged.getOrPut(row.getInt(0)){row.getString(1).take(96) to mutableListOf()}
+                                    group.second.add(SharedShelf.Episode(row.getString(2).take(96),id,
+                                        "content://dev.cxr.byp.banying.progress/$source"))
+                                }
+                            }
+                        }
+                        "ask","play"->{
+                            val play=arg("mode")=="play"
+                            token=peer.queryShelf(JSONObject().put("group",arg("group").toInt())
+                                .put("version",arg("version").take(36)).put("page",arg("page").toIntOrNull()?:0)
+                                .put("filter",arg("filter").take(50)).put("play",play)
+                                .put("index",arg("index").toIntOrNull()?:-1).put("base",arg("base").toIntOrNull()?:-1))
+                        }
+                    }
+                    return json(JSONObject().put("sharing",peer.shelf.current.series.size).put("response",peer.peerPage).put("token",token))
+                }
                 "/captions"->return json(captions.status())
                 "/action"->{
                     val cmd=arg("cmd")
@@ -314,7 +366,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                                 "installer"->if(!spatial)pairing.export()
                                 "subtitleFolder"->if(!spatial)host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),74)
-                                "subtitle"->if(spatial&&(code=="off"||code=="show"||code=="auto"||code.matches(Regex("[a-f0-9-]{36}"))))captions.choose(code)
+                                "subtitle"->if(spatial&&(code=="below"||code=="off"||code=="show"||code=="auto"||code.matches(Regex("[a-f0-9-]{36}"))))captions.choose(code)
                                 "permission"->host.requestPermissions(arrayOf(android.Manifest.permission.READ_MEDIA_VIDEO),72)
                                 "file"->if(spatial)web.evaluateJavascript("browseMedia()",null) else {fileBase=base;host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"),31)}
                                 "back"->fold?.invoke()

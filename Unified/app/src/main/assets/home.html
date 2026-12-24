@@ -338,7 +338,7 @@ function detail(i,n){
  for(const t of groups)for(const j of t.versions)byFile.set(j,t)
  const x=a.eps[n]
  if(!x)return
- modal('影片详情','<div class="series"><div class="seriesInfo">'+(a.pic?'<img class="poster" onerror="this.remove()" src="'+a.pic+'">':'')+'<div><h2>'+title(i)+'</h2><div id="selectedTitle"></div><small id="selectedSource"></small></div>'+btn(favorites.has(a.key)?'已收藏':'收藏','star('+i+','+n+')','heart','pill')+'</div><div id="episodeActions"></div>'+(indices.length>1?'<div class="epNav"><b>选集 · 已看 '+progress(a)+'</b><div id="epPages"></div></div><div class="episodeGrid"></div>':'')+'</div>')
+ modal('影片详情','<div class="series"><div class="seriesInfo">'+(a.pic?'<img class="poster" onerror="this.remove()" src="'+a.pic+'">':'')+'<div><h2>'+title(i)+'</h2><div id="selectedTitle"></div><small id="selectedSource"></small></div>'+btn('声优','castSearch('+i+')','','pill')+btn(favorites.has(a.key)?'已收藏':'收藏','star('+i+','+n+')','heart','pill')+'</div><div id="episodeActions"></div>'+(indices.length>1?'<div class="epNav"><b>选集 · 已看 '+progress(a)+'</b><div id="epPages"></div></div><div class="episodeGrid"></div>':'')+'</div>')
  let selected=n
  function select(j){
   selected=j
@@ -483,7 +483,7 @@ async function captionMenu(){
    const mode=state.pick||'auto',selected=mode==='auto'?state.auto:mode
    const status=state.error||(state.visible===false?'已隐藏 · '+(state.name||'无字幕'):state.name?(mode==='auto'?'自动匹配 · ':'手动选择 · ')+state.name:'未匹配到字幕')
    const hint=captionFiles.length?'可选择内挂或同目录字幕。选择会随影片保存，供片时同步给对方。':state.name?'正在使用随影片传来的字幕。':'支持 ASS、SSA、SRT、VTT。电脑串流请更新互联服务。头显本地视频可在首页「头显」中授权字幕所在目录。'
-   modal('字幕轨道','<p style="overflow-wrap:anywhere">'+esc(status)+'</p><div class="actions">'+btn('自动匹配',"chooseCaption('auto')",'',mode==='auto'?'pill primary':'pill')+btn(state.visible===false?'显示字幕':'隐藏字幕',state.visible===false?"chooseCaption('show')":"chooseCaption('off')",'','pill')+btn('返回影院',"d.close();act('back')",'back','pill')+'</div><p>'+hint+'</p>'+(captionFiles.length?'<input id="subQuery" placeholder="搜索字幕文件名" oninput="filterCaptions()"><div class="scroll" id="subRows"></div>':''))
+   modal('字幕轨道','<p style="overflow-wrap:anywhere">'+esc(status)+'</p><div class="actions">'+btn('自动匹配',"chooseCaption('auto')",'',mode==='auto'?'pill primary':'pill')+btn(state.visible===false?'显示字幕':'隐藏字幕',state.visible===false?"chooseCaption('show')":"chooseCaption('off')",'','pill')+btn(state.below?'字幕位置 · 幕下':'字幕位置 · 幕内',"chooseCaption('below')",'','pill')+btn('返回影院',"d.close();act('back')",'back','pill')+'</div><p>'+hint+'</p>'+(captionFiles.length?'<input id="subQuery" placeholder="搜索字幕文件名" oninput="filterCaptions()"><div class="scroll" id="subRows"></div>':''))
    if($('subRows')){
     for(const s of captionFiles){s.selected=s.id===selected;s.auto=s.id===state.auto}
     filterCaptions()
@@ -542,8 +542,144 @@ function updateRoomBar(){
  const bar=$('roomBar')
  if(bar)bar.outerHTML=roomBar()
 }
+let peerView,peerEpoch=0
+async function peerRequest(params,epoch){
+ const start=await api('peer',params)
+ for(let n=0;n<(params.mode==='play'?120:24);n++){
+  await new Promise(r=>setTimeout(r,n<6?130:350))
+  if(epoch!==peerEpoch||!d.open)return
+  const v=await api('peer')
+  if(v.response){
+   const result=JSON.parse(v.response)
+   if(result.token===start.token)return result
+  }
+ }
+ throw Error('timeout')
+}
+async function peerLibrary(page=0,group=-1,version='',label='',filter=''){
+ const epoch=++peerEpoch
+ modal('双方片库','<p id="waitingPeer">正在获取对方片库…</p>')
+ const state=await api('peer').catch(()=>null)
+ if(epoch!==peerEpoch||!d.open)return
+ const show=state?.sharing?btn('停止共享 · '+state.sharing+' 部','publishTitles(false)','','pill')+btn('更新共享','publishTitles(true)','','pill'):btn('允许对方选片投屏','publishTitles(true)','','pill primary')
+ const intro=show+'<p>共享后，对方可直接投屏你已识别的番剧。仅限本房间，不分享文件路径和观看记录。</p>'
+ const retry=btn('刷新片库','peerLibrary()')
+ modal('双方片库',intro+'<p>正在获取对方片库…</p>')
+ try{
+  const result=await peerRequest({mode:'ask',group,version,page,filter},epoch)
+  if(!result)return
+  if(result.error){modal('双方片库',intro+esc(result.error)+retry);return}
+  if(!Array.isArray(result.rows)||!Number.isSafeInteger(result.total)||result.total<0||result.total>80000)throw Error()
+  const rows=result.rows.filter(r=>Array.isArray(r)&&Number.isSafeInteger(r[0])&&typeof r[1]==='string'&&Number.isSafeInteger(r[2]))
+  const parent=group<0?null:peerView.group<0?peerView:peerView.parent
+  peerView={page,group,version:String(result.version),label,filter,rows,parent}
+  const heading=group<0?'对方片库 · '+result.total+' 部':esc(label)+' · '+result.total+' 集'
+  const controls=group<0?'<input id="peerFilter" maxlength="50" placeholder="搜索对方番剧" style="width:48%">'+btn('搜索','peerSearch()','','pill')+btn('全部','peerLibrary()','','pill'):btn('返回番剧','peerBack()','back','pill')
+  modal('双方片库',(group<0?intro:'')+'<h3>'+heading+'</h3><div class="actions">'+controls+
+   (page?btn('上一页','peerPage(-1)','','pill'):'')+(result.total>(page+1)*16?btn('下一页','peerPage(1)','','pill'):'')+'</div><div class="scroll">'+
+   (rows.length?rows.map((r,i)=>item(esc(r[1]),group<0?r[2]+' 集 · 选集':'投到双人放映室','peerPick('+i+')')).join(''):filter?'没有匹配项':'对方尚未开启共享，开启后请刷新。'+retry)+'</div>')
+  if($('peerFilter'))$('peerFilter').value=filter
+ }catch{if(epoch===peerEpoch&&d.open)modal('双方片库',intro+'未收到回应，请确认双方都已更新番映。'+retry)}
+}
+function peerSearch(){peerLibrary(0,-1,'','',$('peerFilter').value.trim())}
+function peerPage(delta=0){const v=peerView;peerLibrary(v.page+delta,v.group,v.version,v.label,v.filter)}
+function peerBack(){const p=peerView.parent;peerLibrary(p.page,-1,'','',p.filter)}
+function peerPick(i){
+ const v=peerView,r=v.rows[i]
+ if(v.group<0)return peerLibrary(0,r[0],v.version,r[1])
+ modal(hasFilm?'更换放映内容？':'投到双人放映室？','<p>'+esc(v.label)+' · '+esc(r[1])+'</p><p>由对方供片，双方从头同步播放。</p>'+btn('确认投屏','peerPlay('+i+','+generation+')','play','btn primary')+btn('返回选集','peerPage()'))
+}
+async function peerPlay(i,base){
+ const epoch=++peerEpoch,v=peerView
+ modal('正在投屏','<p>正在从对方片库准备影片…</p>')
+ try{
+  const r=await peerRequest({mode:'play',group:v.group,index:v.rows[i][0],version:v.version,base},epoch)
+  if(!r||base!==generation)return
+  if(r.accepted){d.close();note('正在同步影片');return}
+  modal('无法投屏','<p>'+esc(r.error)+'</p>'+btn('刷新片库','peerLibrary()'))
+ }catch{if(epoch===peerEpoch&&d.open&&generation===base)modal('等待超时','<p>对方尚未回应，请检查连接。</p>'+btn('返回片库','peerLibrary()'))}
+}
+async function publishTitles(on){
+ ++peerEpoch
+ modal('双方片库','<p>正在更新共享…</p>')
+ try{
+  if(!on)await api('peer',{mode:'stop'})
+  else{
+   const {token:key}=await api('peer',{mode:'begin'})
+   let batch=[]
+   async function flush(){if(batch.length){await api('peer',{mode:'append',key,rows:JSON.stringify(batch)});batch=[]}}
+   for(const [i,g] of data.entries()){
+    if(!/^\d+$/.test(g.key))continue
+    for(const [n,t] of episodeGroups(g).entries()){
+     const e=g.eps[t.index]
+     if(!e.id)continue
+     const label=e.ep&&e.ep!==e.name&&!/[\\/]/.test(e.ep)?e.ep:'第 '+(n+1)+' 集'
+     batch.push([i,g.name.slice(0,96),label.slice(0,96),e.id,e.num||0])
+     if(batch.length>=24)await flush()
+    }
+   }
+   await flush()
+   await api('peer',{mode:'finish',key})
+  }
+  if(d.open)peerLibrary()
+ }catch{if(d.open)modal('共享失败','<p>请检查电脑连接和已识别的番剧。</p>'+btn('返回','peerLibrary()'))}
+}
+let castSession=0,castLocal,castMovies,castIndex
+const castName=n=>n.native||n.full||n.romaji||'未知'
+const aired=n=>[n.startDate.year,n.startDate.month,n.startDate.day].map(v=>String(v||0).padStart(2,'0')).join('-')
+function castLocalIndex(n){
+ if(castLocal.has(n.id))return castLocal.get(n.id)
+ const keys=Object.values(n.title).filter(Boolean).map(normalize)
+ const i=data.findIndex(g=>keys.includes(normalize(g.name))||keys.some(k=>k.length>=4&&normalize(g.eps[0]?.aliases).includes(k)&&(!g.eps[0].air||Math.floor(g.eps[0].air/10000)===n.startDate.year)))
+ castLocal.set(n.id,i)
+ return i
+}
+async function castSearch(i,term){
+ const session=++castSession
+ castIndex=i;castLocal=new Map()
+ const q=term||data[i].name
+ modal('查声优 · AniList','<p>按片名联网查询日语配音，可改用日文或罗马字。</p><input maxlength="120" id="voiceQuery"><div class="actions">'+btn('搜索','castSearch('+i+',$(&quot;voiceQuery&quot;).value)')+btn('返回选集','detail('+i+')')+'</div><div class="scroll" id="voiceList">查询中…</div>')
+ $('voiceQuery').value=q
+ const out=$('voiceList')
+ try{
+  const r=await api('cast',{kind:'search',value:q,page:1})
+  if(session!==castSession)return
+  if(!r.Page.media.length&&!term){
+   const alt=String(data[i].eps[0]?.aliases||'').split(/\s+/).filter(v=>/[ぁ-ヿ]/.test(v)).sort((a,b)=>b.length-a.length)[0]
+   if(alt&&alt!==q)return castSearch(i,alt)
+  }
+  out.innerHTML=r.Page.media.map(m=>item(esc(castName(m.title)),aired(m),'castShow('+m.id+')')).join('')||'没有匹配结果，试试日文原名'
+ }catch{out.textContent='无法连接 AniList，请稍后再试'}
+}
+async function castShow(id,staff=false){
+ const session=++castSession
+ const back=staff?'castShow('+castMovies+')':'castSearch('+castIndex+')'
+ if(!staff){castMovies=id}
+ modal(staff?'出演作品 · 片库优先':'角色与声优',btn('返回',back)+'<small id="castStatus">正在查询 AniList…</small><div class="scroll" id="castRows"></div>')
+ const out=$('castRows'),status=$('castStatus'),rows=[]
+ try{
+  for(let page=1;page<=60&&out.isConnected;page++){
+   const r=await api('cast',{kind:staff?'staff':'cast',value:id,page})
+   if(session!==castSession||!out.isConnected)return
+   const list=staff?r.Staff.characterMedia:r.Media.characters
+   for(const edge of list.edges){
+    if(staff){
+     const m=edge.node
+     if(!m||m.isAdult)continue
+     const i=castLocalIndex(m),date=aired(m)
+     rows.push({date,local:i>=0,html:item(esc((i>=0?'片库 · '+data[i].name:castName(m.title))),date+' · '+esc(edge.characters.map(c=>castName(c.name)).join('、')),i>=0?'detail('+i+')':'castShow('+m.id+')')})
+    }else for(const v of edge.voiceActors)rows.push({html:item(esc(castName(edge.node.name)),esc(castName(v.name)),'castShow('+v.id+',true)')})
+   }
+   if(staff)rows.sort((a,b)=>b.local-a.local||b.date.localeCompare(a.date))
+   out.innerHTML=rows.map(x=>x.html).join('')
+   status.textContent=rows.length+' 条'+(list.pageInfo.hasNextPage?' · 继续加载…':'')
+   if(!list.pageInfo.hasNextPage)break
+  }
+ }catch{status.textContent='部分资料未能加载，请稍后重试'}
+}
+
 function roomBar(){
- return '<div id="roomBar" class="row strip" style="flex-wrap:wrap"><div class="grow"><b>双人放映室　2 / 2 · '+(host?'房主':'访客')+'</b><small>'+(busySharing?'正在准备投屏…':hasFilm?'正在放映 · 浏览片库不会打断播放':'已连接 · 各自的片库仅自己可见，双方都能投屏')+'</small></div>'+btn('离开放映室','leaveRoom()','','pill')+'</div>'
+ return '<div id="roomBar" class="row strip" style="flex-wrap:wrap"><div class="grow"><b>双人放映室　2 / 2 · '+(host?'房主':'访客')+'</b><small>'+(busySharing?'正在准备投屏…':hasFilm?'正在放映 · 浏览片库不会打断播放':'已连接 · 可自愿共享番剧目录，双方都能投屏')+'</small></div>'+btn('双方片库','peerLibrary()','','pill')+btn('离开放映室','leaveRoom()','','pill')+'</div>'
 }
 function disconnected(){d.close();modal('放映室连接已结束','<p>朋友已离开或网络连接中断。</p>'+btn('回到番映',"act('leave')",'back','btn primary'))}
 function projected(id){generation=id;hasFilm=true;busySharing=false;d.close();updateRoomBar();note('已投到放映室')}

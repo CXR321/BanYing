@@ -159,8 +159,10 @@ class Captions(private val ctx:Context){
         private set
     var visible by mutableStateOf(true)
         private set
+    var below by mutableStateOf(prefs.getBoolean("belowScreen",false))
+        private set
     fun toggle(){ visible=!visible }
-    fun status()=JSONObject(info.toString()).put("visible",visible)
+    fun status()=JSONObject(info.toString()).put("visible",visible).put("below",below)
     fun dispose(){scope.cancel();track?.close()}
     private var onSelection:((ByteArray)->Unit)?=null
     fun bind(uri:Uri?,shared:JSONObject?=null,share:((ByteArray)->Unit)?=null){
@@ -170,6 +172,7 @@ class Captions(private val ctx:Context){
         choose(prefs.getString(key,"auto")?.takeUnless{it=="off"}?:"auto",false)
     }
     fun choose(pick:String,save:Boolean=true){
+        if(pick=="below"){below=!below;prefs.edit().putBoolean("belowScreen",below).apply();return}
         if(pick=="off"||pick=="show"){visible=pick=="show";return}
         if(save)visible=true
         job?.cancel()
@@ -237,8 +240,9 @@ class CaptionTrack(name:String,encoded:String){
     fun event(ms:Int)=styled?.event(ms)?:source.getNextEventTimeIndex(ms*1000L)
     @Synchronized fun maskTop(canvas:Canvas,ms:Int){styled?.maskTop(canvas,ms)}
     @Synchronized fun occupiesTop(ms:Int)=styled?.prepare(ms)==true
-    @Synchronized fun draw(canvas:Canvas,ms:Int){
-        styled?.let{it.draw(canvas,ms);return}
+    @Synchronized fun draw(canvas:Canvas,ms:Int,below:Boolean=false){
+        styled?.let{it.draw(canvas,ms,below);return}
+        if(below)canvas.translate(0f,270f)
         val index=event(ms)
         if(index!=last||last==-1){
             lines=source.getCues(ms*1000L).flatMap{it.text?.toString().orEmpty().lines()}

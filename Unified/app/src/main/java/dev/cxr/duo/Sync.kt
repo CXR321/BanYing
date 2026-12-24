@@ -27,6 +27,7 @@ class Sync(private val room:Room,private val player:Playback){
     private var target=0
     private var received=0L
     private var lastUpdate=0L
+    private val drift=DriftGuard()
     private var seekAt=0L
     private var pausedBySystem=false
     private var lastReady:Boolean?=null
@@ -40,7 +41,7 @@ class Sync(private val room:Room,private val player:Playback){
     private var generation=0
     fun reset(id:Int){
         generation=id;peerError=false;ready=false;buffering=false;peerReady=false;remoteRunning=false
-        revision=0;applied=-1;pending=null;target=0;received=0;lastUpdate=0;seekAt=0
+        drift.reset();revision=0;applied=-1;pending=null;target=0;received=0;lastUpdate=0;seekAt=0
         wanted=room.host;lastReady=null
     }
     private fun signal(s:String){if(generation>0)room.send("$generation:$s")}
@@ -54,17 +55,21 @@ class Sync(private val room:Room,private val player:Playback){
         if(!room.host)signal("R 0")
         lastReady=null;lastUpdate=0
     }
-    fun buffer(value:Boolean){buffering=value;lastUpdate=0}
+    fun buffer(value:Boolean){
+        if(buffering!=value)android.util.Log.i("DuoSync","buffer=$value")
+        buffering=value;lastUpdate=0;drift.reset()
+    }
     fun background(value:Boolean){
-        pausedBySystem=value
+        pausedBySystem=value;lastUpdate=0;drift.reset()
         if(value){
             room.mic=false
             if(ready && player.isPlaying)player.pause()
-            command("P 0")
+            android.util.Log.i("DuoSync","background")
             tick()
         }
     }
     fun command(s:String){
+        if(s.startsWith("P ") || s.startsWith("S "))android.util.Log.i("DuoSync","command $s host=${room.host}")
         if(!room.host){signal(s);return}
         when{
             s=="P 0" -> wanted=false
@@ -85,6 +90,7 @@ class Sync(private val room:Room,private val player:Playback){
         val a=s.split(" ")
         if(a.size!=6 || a[0]!="T")return
         val rev=a[1].toLongOrNull() ?: return
+        if(rev<revision)return
         target=a[2].toIntOrNull()?.coerceAtLeast(0) ?: return
         revision=rev;wanted=a[3]=="1";remoteRunning=a[4]=="1";peerReady=a[5]=="1"
         if(peerReady)peerError=false
@@ -112,9 +118,13 @@ class Sync(private val room:Room,private val player:Playback){
                     .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val to=desired.coerceIn(0,(player.duration-1).coerceAtLeast(0))
             val gap=abs(pos-to)
-            if(applied!=revision || (!room.host && now-seekAt>950 && gap>if(run)750 else 65)){
+            // A stopped clock during rebuffering isn't a seek request.
+            val correct=!room.host && drift.correct(now,received,seekAt,available && peerReady,run,wanted,gap)
+            if((applied!=revision && (room.host || received>0)) || correct){
+                drift.reset()
                 if(gap>35){
                     if(room.host)target=to
+                    android.util.Log.i("DuoSync","seek $pos->$to rev=$revision correction=$correct")
                     player.seek(to)
                     seekAt=now
                 }
@@ -123,7 +133,7 @@ class Sync(private val room:Room,private val player:Playback){
             // Repeated seeks stall the decoder. Trim small offsets without dropping frames.
             if(!room.host && run){
                 val speed=when {
-                    gap<65 || gap>750 -> 1f
+                    now-received>=900 || gap<65 || gap>750 -> 1f
                     to>pos -> if(gap>180)1.08f else 1.035f
                     else -> if(gap>180)0.92f else 0.965f
                 }

@@ -181,8 +181,9 @@ fun Cinema() {
             }
         }
     }
+    val below=side.captions.below && side.captions.visible && side.captions.track!=null
     val subtitle=side.captions.track.takeIf{side.captions.visible}
-    LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,aspect,ready,current){
+    LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,below,aspect,ready,current){
         val layer=dmEntity?:return@LaunchedEffect
         layer.enabled=false
         val surface=dmBuffer?.acquireSurface()?:return@LaunchedEffect
@@ -196,7 +197,7 @@ fun Cinema() {
                 val ms=clock.position(mp.currentPosition,playing,1f)
                 if(last!=ms && (last<0 || track!=null || subtitle?.event(ms)!=subtitle?.event(last))){
                     withContext(Dispatchers.Default){
-                        track.renderFrame(surface,ms,subtitle,aspect)
+                        track.renderFrame(surface,ms,subtitle,aspect,below)
                     }
                     if(last<0)layer.enabled=true
                     last=ms
@@ -324,7 +325,7 @@ fun Cinema() {
         Log.i("DuoCinema","curve=$curve")
     }
     LaunchedEffect(visible,remote){ remote?.enabled=visible }
-    dev.cxr.arc.Projection(carrier,shift,transform,dmTransform,hit,remote,zoom,distance,aspect,actualCurve,panelWidth,!ready,browsing,settings,screenDrag)
+    dev.cxr.arc.Projection(carrier,shift,transform,dmTransform,hit,remote,zoom,distance,aspect,actualCurve,panelWidth,!ready,browsing,settings,screenDrag,below)
     var playbackSurface by remember { mutableStateOf<android.view.Surface?>(null) }
     LaunchedEffect(hall,distance,zoom){
         // Enlarge the 16 m backdrop with the screen, including its corners.
@@ -465,7 +466,7 @@ fun Cinema() {
     val history=remember(host){RoomProgress{id,sec,total->dev.cxr.arc.saveProgress(host,id,sec,total)}}
     fun checkpoint(flush:Boolean=true,ended:Boolean=false){
         if(!ready || current?.uri==null)return
-        history.sample(if(ended)duration else position,duration,playing,android.os.SystemClock.elapsedRealtime(),flush,ended)
+        history.sample(if(ended)duration else if(ready)mp.currentPosition else position,duration,playing,android.os.SystemClock.elapsedRealtime(),flush,ended)
     }
     DisposableEffect(mp) {
         host.command={action(it)}
@@ -536,7 +537,13 @@ fun Cinema() {
             sync.tick()
             if(!room.host && canPick && current==null && status=="已连接，等待房主选片")status="双方均可选片 · 点选片分享自己的视频"
             mic=room.mic
-            if(ready){position=mp.currentPosition;val was=playing;playing=mp.isPlaying;if(was && !playing)visible=true}
+            if(ready){
+                val nowPos=mp.currentPosition
+                if((visible && kotlin.math.abs(nowPos-position)>=150) || kotlin.math.abs(nowPos-position)>=1000 || !mp.isPlaying)position=nowPos
+                val was=playing
+                playing=mp.isPlaying
+                if(was && !playing && !sync.wanted)visible=true
+            }
             checkpoint(flush=room.closed)
             connection=when{
                 room.closed -> room.failure
@@ -548,7 +555,7 @@ fun Cinema() {
                 room.host -> "房主"
                 else -> "访客"
             }+if(mic){if(room.speaking)" · 麦克风开" else " · 语音连接中"}else ""
-            if(sync.peerError || sync.waiting)visible=true
+            if(sync.peerError)visible=true
             if(room.closed){side.web.evaluateJavascript("window.disconnected?.()",null);playing=false;visible=true;status=room.failure;mic=false;break}
             delay(80)
         }
