@@ -29,6 +29,22 @@ dialog:has(#subRows){width:min(800px,95vw)}#subRows .item b{overflow-wrap:anywhe
 .cinema .card{contain:layout paint;content-visibility:auto;contain-intrinsic-block-size:auto 280px}
 .cinema .card:hover img{transform:none;filter:none}
 .cinema button:active{outline:2px solid var(--p)}
+dialog:has(#peerShelf){width:min(960px,96vw);padding:18px 24px;max-height:96vh}
+dialog:has(#peerShelf) h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:85%}
+.peerTools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.peerTools i{flex:1}.peerTools small{white-space:nowrap}
+dialog .peerTools input#peerFilter{width:32%;margin:0;padding:11px 15px}
+#peerCards{margin:14px 0;max-height:calc(96vh - 240px);overflow-y:auto;padding:4px 8px 6px 4px;scrollbar-width:thin;overscroll-behavior:contain}
+#peerCards.grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+#peerCards .pic{aspect-ratio:1.36;position:relative;background:linear-gradient(135deg,hsl(var(--tone) 30% 36%),#24202e)}
+#peerCards .pic strong{position:absolute;inset:14px 12px 36px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:17px;line-height:1.3}
+#peerCards .pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#peerCards .pic img:not([src]){display:none}
+#peerCards.episodeGrid{max-height:calc(96vh - 165px)}
+#peerCards.episodeGrid button{min-width:0}#peerCards.episodeGrid small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.peerFoot{padding-top:10px;border-top:1px solid #ffffff17}
+@media(max-width:700px){#peerCards.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.peerFoot small{display:none}}
+
 </style><body><div id="app"></div><dialog id="dlg"></dialog><script>
 const  $=id=>document.getElementById(id), app=$('app'), d=$('dlg'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const paths={caption:'M3 4H21V20H3Z M5 11H8 M11 11H19 M5 15H13 M16 15H19',play:'M7 4L21 12L7 20Z',pause:'M7 5V19M17 5V19',search:'M20 20L16 16M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10',friends:'M3 20V18Q3 14 9 14T15 18V20M13 7A4 4 0 1 1 5 7A4 4 0 1 1 13 7M16 4Q22 7 16 11M17 14Q22 15 21 20',heart:'M12 21L3 12C-2 4 7 0 12 6C17 0 26 4 21 12Z',plus:'M12 4V20M4 12H20',x:'M6 6L18 18M18 6L6 18',back:'M20 12H4M11 5L4 12L11 19',pc:'M2 4H22V17H2ZM12 17V21M8 21H16',file:'M2 6H9L11 8H22V20H2Z',down:'M12 3V16M6 10L12 16L18 10M4 18V21H20V18',next:'M8 5L15 12L8 19',list:'M4 6H20M4 12H20M4 18H20'}
@@ -199,7 +215,7 @@ setInterval(()=>{if(active&&paired&&!online&&(checking||Date.now()-firstCheck<12
 setInterval(()=>refresh(),5500)
 d.onclose=()=>{stopVoice();if(changed&&active&&!busy)refresh()}
 function navigateTab(n){gridLimit=side?12:24;if(n===4){pcPath='';pcLimit=70}tab=n;d.close();draw();scrollTo(0,0)}
-function back(){if(d.open&&$('mediaRows')&&(mediaPath||$('mediaQuery').value))upMedia();else if(d.open)d.close();else if(tab===4&&pcPath)upPC();else if(tab===5)navigateTab(1);else if(tab)navigateTab(0);else if(side)act('back');else return false;return true}
+function back(){if(d.open&&$('peerCards')&&peerView?.group>=0)peerBack();else if(d.open&&$('mediaRows')&&(mediaPath||$('mediaQuery').value))upMedia();else if(d.open)d.close();else if(tab===4&&pcPath)upPC();else if(tab===5)navigateTab(1);else if(tab)navigateTab(0);else if(side)act('back');else return false;return true}
 function playLabel(x){return picking?(hasFilm?'更换投屏':'投到放映室'):side?'投到银幕':x.sec?'进影院继续看':'进影院播放'}
 function src(x){return x.num?'头显原片':online?'电脑串流':checking?'正在同步':'电脑离线'}
 function card(i,wide=false){
@@ -338,7 +354,7 @@ function detail(i,n){
  for(const t of groups)for(const j of t.versions)byFile.set(j,t)
  const x=a.eps[n]
  if(!x)return
- modal('影片详情','<div class="series"><div class="seriesInfo">'+(a.pic?'<img class="poster" onerror="this.remove()" src="'+a.pic+'">':'')+'<div><h2>'+title(i)+'</h2><div id="selectedTitle"></div><small id="selectedSource"></small></div>'+btn('声优','castSearch('+i+')','','pill')+btn(favorites.has(a.key)?'已收藏':'收藏','star('+i+','+n+')','heart','pill')+'</div><div id="episodeActions"></div>'+(indices.length>1?'<div class="epNav"><b>选集 · 已看 '+progress(a)+'</b><div id="epPages"></div></div><div class="episodeGrid"></div>':'')+'</div>')
+ modal('影片详情','<div class="series"><div class="seriesInfo">'+(a.pic?'<img class="poster" onerror="this.remove()" src="'+a.pic+'">':'')+'<div><h2>'+title(i)+'</h2><div id="selectedTitle"></div><small id="selectedSource"></small></div>'+btn('声优','castSearch('+i+')','','pill')+btn(favorites.has(a.key)?'已收藏':'收藏','star('+i+','+n+')','heart','pill favoriteAction')+'</div><div id="episodeActions"></div>'+(indices.length>1?'<div class="epNav"><b>选集 · 已看 '+progress(a)+'</b><div id="epPages"></div></div><div class="episodeGrid"></div>':'')+'</div>')
  let selected=n
  function select(j){
   selected=j
@@ -346,7 +362,7 @@ function detail(i,n){
   $('selectedTitle').textContent=e.ep||e.name||'正片'
   const group=byFile.get(j)
   $('selectedSource').textContent=[src(e),time(e.duration),e.sec?'上次看到 '+time(e.sec):'',e.headsetSeen?'头显已看 · 电脑待同步':e.cloudHistory==='ack'?'弹弹play 已上传':e.cloudHistory==='unconfirmed'?'云端未确认':'',group.versions.length>1?e.name:''].filter(Boolean).join(' · ')
-  d.querySelector('.seriesInfo .pill').onclick=()=>star(i,j)
+  d.querySelector('.seriesInfo .favoriteAction').onclick=()=>star(i,j)
   $('episodeActions').innerHTML=btn(playLabel(e),'play('+i+','+j+')','play','btn primary')+
     (group.versions.length>1?btn('版本 '+(group.versions.indexOf(j)+1)+'/'+group.versions.length,'versions('+i+','+j+')','','pill'):'')+
     (e.localName?localAction(e,i,j):e.num<0?btn('从片库移除（保留文件）','forget('+e.num+')'):'')+
@@ -507,7 +523,7 @@ function play(i,n){if(!online&&!data[i].eps[n].num){refresh();return note(checki
 function confirmPlay(i,n,expected=generation,restart=false){
  const a=data[i],params=args(i,n)
  if(restart)params.sec=0
- if(!picking&&params.id)params.queue=JSON.stringify(nextEpisodes(a,n,tab===2).map(x=>[x.id,x.ep||x.name,x.sec||0,x.num||0]))
+ if(params.id&&(!picking||/^\d+$/.test(a.key)))params.queue=JSON.stringify(nextEpisodes(a,n,tab===2).map(x=>[x.id,x.ep||x.name,x.sec||0,x.num||0]))
  act('play',{...params,generation:expected})
 }
 let pairingNow=false
@@ -542,6 +558,50 @@ function updateRoomBar(){
  const bar=$('roomBar')
  if(bar)bar.outerHTML=roomBar()
 }
+const peerCovers=new Map()
+async function loadPeerCovers(view,epoch){
+ for(const [i,r] of view.rows.entries()){
+  if(epoch!==peerEpoch||!d.open||!$('peerCards'))return
+  const img=$('peerArt'+i)
+  if(!img||img.hasAttribute('src')||!r[3])continue
+  const key=view.version+':'+r[0]
+  let jpg=peerCovers.get(key)
+  if(!jpg){
+   try{
+    const reply=await peerRequest({mode:'ask',poster:1,version:view.version,group:r[0]},epoch)
+    if(epoch!==peerEpoch||!reply)return
+    if(typeof reply.image!=='string'||!reply.image||!/^[A-Za-z0-9+/=]+$/.test(reply.image))continue
+    jpg='data:image/jpeg;base64,'+reply.image
+    if(peerCovers.size>=64)peerCovers.delete(peerCovers.keys().next().value)
+    peerCovers.set(key,jpg)
+   }catch{continue}
+  }
+  img.src=jpg
+ }
+}
+function peerTile(r,i){
+ const name=esc(r[1]),local=data.find(g=>g.pic&&normalize(g.name)===normalize(r[1]))
+ const pic=local?' src="'+local.pic+'"':''
+ return '<button class="card" onclick="peerPick('+i+')" title="'+name+'"><div class="pic" style="--tone:'+((r[0]*47+220)%360)+'"><strong>'+name+'</strong><img id="peerArt'+i+'" decoding="async"'+pic+'><span>'+r[2]+' 集</span></div><b>'+name+'</b></button>'
+}
+function peerEpisode(r,i){
+ const n=r[1].match(/^第\s*([\d.]+)\s*[话集話]\s*/)
+ return '<button onclick="peerPick('+i+')" title="'+esc(r[1])+'"><b>'+esc(n?'第 '+n[1]+' 话':r[1])+'</b><small>'+esc((n?r[1].slice(n[0].length):'')||'选择投屏')+'</small></button>'
+}
+function showPeer(v,total,share){
+ const {page,group,filter,rows,label}=v,library=group<0
+ const nav=(page?btn('上一页','peerPage(-1)','','pill'):'')+'<small>'+(total?page+1:0)+' / '+Math.ceil(total/16)+'</small>'+(total>(page+1)*16?btn('下一页','peerPage(1)','','pill'):'')
+ const actions=library?'<input id="peerFilter" maxlength="50" placeholder="搜索对方番剧">'+btn('搜索','peerSearch()','','pill')+btn('全部','peerLibrary()','','pill'):btn('返回片库','peerBack()','back','pill')
+ const content=rows.length?rows.map(library?peerTile:peerEpisode).join(''):filter?'没有匹配的番剧':'对方尚未开启共享。'+btn('刷新','peerLibrary()','','pill')
+ modal(library?'对方片库 · '+total+' 部':esc(label)+' · '+total+' 集','<div id="peerShelf"><div class="peerTools">'+actions+'<i></i>'+nav+'</div><div id="peerCards" class="'+(library?'grid':'episodeGrid')+'">'+content+'</div>'+(library?'<div class="peerTools peerFoot">'+share+'<small>仅本房间 · 对方可点播已识别番剧</small></div>':'')+'</div>')
+ if(library){
+  $('peerFilter').value=filter
+  $('peerFilter').onkeydown=e=>{if(e.key==='Enter')peerSearch()}
+  $('peerCards').scrollTop=v.scroll||0
+  loadPeerCovers(v,peerEpoch)
+ }
+}
+
 let peerView,peerEpoch=0
 async function peerRequest(params,epoch){
  const start=await api('peer',params)
@@ -556,7 +616,7 @@ async function peerRequest(params,epoch){
  }
  throw Error('timeout')
 }
-async function peerLibrary(page=0,group=-1,version='',label='',filter=''){
+async function peerLibrary(page=0,group=-1,version='',label='',filter='',scroll=0){
  const epoch=++peerEpoch
  modal('双方片库','<p id="waitingPeer">正在获取对方片库…</p>')
  const state=await api('peer').catch(()=>null)
@@ -573,19 +633,16 @@ async function peerLibrary(page=0,group=-1,version='',label='',filter=''){
   const rows=result.rows.filter(r=>Array.isArray(r)&&Number.isSafeInteger(r[0])&&typeof r[1]==='string'&&Number.isSafeInteger(r[2]))
   const parent=group<0?null:peerView.group<0?peerView:peerView.parent
   peerView={page,group,version:String(result.version),label,filter,rows,parent}
-  const heading=group<0?'对方片库 · '+result.total+' 部':esc(label)+' · '+result.total+' 集'
-  const controls=group<0?'<input id="peerFilter" maxlength="50" placeholder="搜索对方番剧" style="width:48%">'+btn('搜索','peerSearch()','','pill')+btn('全部','peerLibrary()','','pill'):btn('返回番剧','peerBack()','back','pill')
-  modal('双方片库',(group<0?intro:'')+'<h3>'+heading+'</h3><div class="actions">'+controls+
-   (page?btn('上一页','peerPage(-1)','','pill'):'')+(result.total>(page+1)*16?btn('下一页','peerPage(1)','','pill'):'')+'</div><div class="scroll">'+
-   (rows.length?rows.map((r,i)=>item(esc(r[1]),group<0?r[2]+' 集 · 选集':'投到双人放映室','peerPick('+i+')')).join(''):filter?'没有匹配项':'对方尚未开启共享，开启后请刷新。'+retry)+'</div>')
-  if($('peerFilter'))$('peerFilter').value=filter
+  peerView.scroll=scroll
+  showPeer(peerView,result.total,show)
  }catch{if(epoch===peerEpoch&&d.open)modal('双方片库',intro+'未收到回应，请确认双方都已更新番映。'+retry)}
 }
 function peerSearch(){peerLibrary(0,-1,'','',$('peerFilter').value.trim())}
-function peerPage(delta=0){const v=peerView;peerLibrary(v.page+delta,v.group,v.version,v.label,v.filter)}
-function peerBack(){const p=peerView.parent;peerLibrary(p.page,-1,'','',p.filter)}
+function peerPage(delta=0){const v=peerView;peerLibrary(v.page+delta,v.group,v.version,v.label,v.filter,delta?0:v.scroll)}
+function peerBack(){const p=peerView.parent;peerLibrary(p.page,-1,'','',p.filter,p.scroll)}
 function peerPick(i){
  const v=peerView,r=v.rows[i]
+ v.scroll=$('peerCards').scrollTop
  if(v.group<0)return peerLibrary(0,r[0],v.version,r[1])
  modal(hasFilm?'更换放映内容？':'投到双人放映室？','<p>'+esc(v.label)+' · '+esc(r[1])+'</p><p>由对方供片，双方从头同步播放。</p>'+btn('确认投屏','peerPlay('+i+','+generation+')','play','btn primary')+btn('返回选集','peerPage()'))
 }
@@ -614,7 +671,7 @@ async function publishTitles(on){
      const e=g.eps[t.index]
      if(!e.id)continue
      const label=e.ep&&e.ep!==e.name&&!/[\\/]/.test(e.ep)?e.ep:'第 '+(n+1)+' 集'
-     batch.push([i,g.name.slice(0,96),label.slice(0,96),e.id,e.num||0])
+     batch.push([i,g.name.slice(0,96),label.slice(0,96),e.id,e.num||0,g.pic?.slice(5)||''])
      if(batch.length>=24)await flush()
     }
    }

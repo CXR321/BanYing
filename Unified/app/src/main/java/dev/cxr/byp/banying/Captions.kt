@@ -242,7 +242,7 @@ class CaptionTrack(name:String,encoded:String){
     @Synchronized fun occupiesTop(ms:Int)=styled?.prepare(ms)==true
     @Synchronized fun draw(canvas:Canvas,ms:Int,below:Boolean=false){
         styled?.let{it.draw(canvas,ms,below);return}
-        if(below)canvas.translate(0f,270f)
+        var firstBaseline=0f
         val index=event(ms)
         if(index!=last||last==-1){
             lines=source.getCues(ms*1000L).flatMap{it.text?.toString().orEmpty().lines()}
@@ -252,7 +252,8 @@ class CaptionTrack(name:String,encoded:String){
         lines.forEachIndexed{i,line->
             paint.textSize=if(i==0)54f else 43f
             paint.textSize*=minOf(1f,1760f/paint.measureText(line).coerceAtLeast(1f))
-            val y=1016f-(lines.size-i-1)*55
+            if(below && i==0)firstBaseline=1092f-paint.ascent()
+            val y=if(below)firstBaseline+i*55 else 1016f-(lines.size-i-1)*55
             paint.style=Paint.Style.STROKE;paint.strokeWidth=7f;paint.color=0xec090911.toInt()
             canvas.drawText(line,960f,y,paint)
             paint.style=Paint.Style.FILL;paint.color=Color.WHITE

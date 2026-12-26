@@ -70,7 +70,9 @@ class Pipe(src:InputStream,sink:OutputStream,private val stop:()->Unit):Closeabl
     override fun close(){closed=true;runCatching{stop()}}
 }
 
-data class Film(val id:Int,val size:Long,val dmSize:Int,val uri:android.net.Uri?=null,val comments:ByteArray?=null,val progressId:String?=null,val startMs:Int=0,val pan:Boolean=false){
+data class Film(val id:Int,val size:Long,val dmSize:Int,val uri:android.net.Uri?=null,val comments:ByteArray?=null,val progressId:String?=null,val startMs:Int=0,val pan:Boolean=false,val hasNext:Boolean=false){
+    internal var queue:List<SharedShelf.Episode> = emptyList()
+    internal var queueRevision:String?=null
     @get:JvmName("getSubtitles")
     internal val subtitles=kotlinx.coroutines.flow.MutableStateFlow<SubChange?>(null)
 }

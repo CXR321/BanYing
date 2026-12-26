@@ -2,7 +2,7 @@ package dev.cxr.duo
 
 /** Local source identifiers never cross the room connection. */
 internal class SharedShelf {
-    data class Episode(val label:String,val id:String,val uri:String)
+    data class Episode(val label:String,val id:String,val uri:String,val poster:String="")
     data class Series(val title:String,val episodes:List<Episode>)
     data class Row(val index:Int,val label:String,val count:Int)
     data class Page(val total:Int,val rows:List<Row>)

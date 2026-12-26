@@ -143,7 +143,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
         base=id;sending=false
         web.evaluateJavascript("window.projected?.($id)",null)
     }
-    private fun share(uri:Uri,expected:Int,id:String,sec:Int){
+    private fun share(uri:Uri,expected:Int,id:String,sec:Int,queue:List<SharedShelf.Episode>){
         val r=room?:return
         if(sending || (r.film?.id?:0)!=expected || r.closed)return
         if(!r.host && !r.guestEnabled){
@@ -152,7 +152,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
         sending=true
         web.evaluateJavascript("sharing(true)",null)
         kotlin.concurrent.thread(name="RoomSelect"){
-            runCatching{r.publish(uri,expected,id,sec)}.onFailure{
+            runCatching{r.publish(uri,expected,id,sec,queue=queue)}.onFailure{
                 android.util.Log.w("BanHome","cast failed "+it.javaClass.simpleName)
                 host.runOnUiThread{
                     if(!disposed && base==expected){
@@ -312,7 +312,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                                     }
                                     val group=staged.getOrPut(row.getInt(0)){row.getString(1).take(96) to mutableListOf()}
                                     group.second.add(SharedShelf.Episode(row.getString(2).take(96),id,
-                                        "content://dev.cxr.byp.banying.progress/$source"))
+                                        "content://dev.cxr.byp.banying.progress/$source",row.optString(5).takeIf{it.matches(Regex("[a-fA-F0-9]{32,40}"))}.orEmpty()))
                                 }
                             }
                         }
@@ -320,7 +320,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                             val play=arg("mode")=="play"
                             token=peer.queryShelf(JSONObject().put("group",arg("group").toInt())
                                 .put("version",arg("version").take(36)).put("page",arg("page").toIntOrNull()?:0)
-                                .put("filter",arg("filter").take(50)).put("play",play)
+                                .put("poster",arg("poster")=="1").put("filter",arg("filter").take(50)).put("play",play)
                                 .put("index",arg("index").toIntOrNull()?:-1).put("base",arg("base").toIntOrNull()?:-1))
                         }
                     }
@@ -388,7 +388,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
         host.startActivityForResult(Intent(this,Lobby::class.java).putExtra("mode",mode).putExtra("digits",code),33)
     }
     private fun show(uri:Uri,id:String="",sec:Int=0,title:String="",queue:String=""){
-        if(picking){share(uri,base,id,sec);return}
+        val upcoming=mutableListOf<SharedShelf.Episode>()
         val v=Intent(this,dev.cxr.arc.platform.LaunchActivity::class.java).setDataAndType(uri,"video/*").putExtra("sec",sec)
         if(id.matches(Regex("[a-f0-9-]{36}"))){
             v.putExtra("id",id)
@@ -403,11 +403,13 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                 val source=if(file>0 && link.files.values.any{ContentUris.parseId(it)==file})Uri.parse("content://dev.cxr.byp.banying.progress/videos/$file")
                     else if(catalog[key]!=null && link.stream?.isClosed==false)Uri.parse("content://dev.cxr.byp.banying.progress/stream/$key/"+catalog[key])
                     else continue
+                if(picking)upcoming.add(SharedShelf.Episode("",key,source.toString()))
                 v.clipData!!.addItem(ClipData.Item(source))
                 meta.put(JSONArray().put(key).put(row.optString(1).take(128)).put(row.optInt(2).coerceIn(0,86400)))
             }
             v.putExtra("episodes",meta.toString())
         }
+        if(picking){share(uri,base,id,sec,upcoming);return}
         if(spatial){cast?.invoke(v);return}
         host.startActivity(v)
         host.finish()

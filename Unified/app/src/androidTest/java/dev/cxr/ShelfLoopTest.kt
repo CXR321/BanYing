@@ -28,10 +28,10 @@ class ShelfLoopTest {
             Thread.sleep(800)
             val bytes=ByteArray(65536){(it%251).toByte()}
             file.writeBytes(bytes)
-            for((base,owner) in listOf(host,guest).withIndex()){
-                val viewer=if(owner===host)guest else host
+            for((turn,owner) in listOf(host,guest).withIndex()){
+                val base=turn*2;val viewer=if(owner===host)guest else host
                 val ep=SharedShelf.Episode("第十二集","secret",Uri.fromFile(file).toString())
-                owner.replaceShelf(listOf(SharedShelf.Series("测试",listOf(ep))))
+                owner.replaceShelf(listOf(SharedShelf.Series("测试",listOf(ep,ep.copy(label="第十三集")))))
                 val page=JSONObject().put("group",-1).put("page",0)
                 val listing=request(viewer,page)
                 check(listing.getInt("total")==1)
@@ -46,8 +46,15 @@ class ShelfLoopTest {
                 val buf=ByteArray(4096)
                 viewer.fetch(f,0L,buf,buf.size)
                 check(buf.contentEquals(bytes.copyOf(buf.size)))
+                check(f.hasNext && owner.film?.hasNext==true)
+                viewer.advance(f.id)
+                for(j in 1..60){if(viewer.film?.id==base+2)break;Thread.sleep(100)}
+                val last=checkNotNull(viewer.film)
+                check(last.id==base+2 && !last.hasNext && last.uri==null)
+                viewer.fetch(last,0L,buf,buf.size)
+                check(buf.contentEquals(bytes.copyOf(buf.size)))
                 owner.replaceShelf(emptyList())
-                check(request(viewer,page.put("base",base+1)).has("error"))
+                check(request(viewer,page.put("base",base+2)).has("error"))
             }
         }finally{guest.close();host.close();file.delete()}
     }

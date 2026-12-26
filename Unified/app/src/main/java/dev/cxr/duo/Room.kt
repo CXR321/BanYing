@@ -85,7 +85,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         reverse=p
         thread(name="DuoGuestServe"){runCatching{p.use{serve(it)}}}
     }
-    fun publish(uri:Uri,base:Int=film?.id ?: 0,libraryId:String="",resumeSec:Int?=null,shelfVersion:String?=null){
+    internal fun publish(uri:Uri,base:Int=film?.id ?: 0,libraryId:String="",resumeSec:Int?=null,shelfVersion:String?=null,queue:List<SharedShelf.Episode> = emptyList()){
         check((host || guestEnabled) && connected)
         check(base==(film?.id ?: 0))
         val size=open(uri).use{
@@ -116,13 +116,15 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         synchronized(selection){
             check(shelfVersion==null || shelf.current.revision==shelfVersion)
             check(!closed && base==(film?.id ?: 0) && pending==null)
-            val f=Film(base+1,size,dm?.size ?: 0,uri,dm,historyId,start.coerceIn(0,86400)*1000)
+            val f=Film(base+1,size,dm?.size ?: 0,uri,dm,historyId,start.coerceIn(0,86400)*1000,hasNext=queue.isNotEmpty())
+            f.queue=queue;f.queueRevision=shelfVersion
+            val flags=(if(uri.isShelfStream())" pan1" else "")+(if(f.hasNext)" next1" else "")
             if(host){
                 film=f
-                send("F ${f.id} $size ${f.dmSize}"+if(uri.isShelfStream())" pan1" else "")
+                send("F ${f.id} $size ${f.dmSize}"+flags)
             }else{
                 pending=f
-                send("G ${f.id} $size ${f.dmSize} ${f.startMs}"+if(uri.isShelfStream())" pan1" else "")
+                send("G ${f.id} $size ${f.dmSize} ${f.startMs}"+flags)
             }
         }
     }
@@ -131,7 +133,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         val a=s.split(' ')
         val id=a[1].toInt()
         if(id!=(film?.id ?: 0)+1)return@synchronized
-        val f=Film(id,a[2].toLong(),a[3].toInt(),startMs=a.getOrNull(4)?.toIntOrNull()?.coerceIn(0,86400000)?:0,pan=a.getOrNull(5)=="pan1")
+        val f=Film(id,a[2].toLong(),a[3].toInt(),startMs=a.getOrNull(4)?.toIntOrNull()?.coerceIn(0,86400000)?:0,pan=a.getOrNull(5)=="pan1",hasNext="next1" in a)
         require(f.size>0 && f.dmSize in 0..8388608 && media!=null)
         send("J $id")
         film=f
@@ -145,7 +147,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
     private fun announce(s:String)=synchronized(selection){
         pending=null
         val a=s.split(' ')
-        val next=Film(a[1].toInt(),a[2].toLong(),a[3].toInt(),pan=a.getOrNull(4)=="pan1")
+        val next=Film(a[1].toInt(),a[2].toLong(),a[3].toInt(),pan=a.getOrNull(4)=="pan1",hasNext="next1" in a)
         require(next.id>(film?.id ?: 0) && next.size>0 && next.dmSize in 0..8388608)
         film=next
     }
@@ -371,6 +373,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
     internal val shelf=SharedShelf()
     @Volatile internal var peerPage=""
     @Volatile private var requestId=""
+    private val posterBusy=java.util.concurrent.atomic.AtomicBoolean()
     private val selecting=java.util.concurrent.atomic.AtomicBoolean()
     internal fun replaceShelf(rows:List<SharedShelf.Series>)=synchronized(selection){
         check(!closed)
@@ -382,6 +385,28 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         peerPage=""
         check(optional("V browse "+query.put("token",token)))
         return token
+    }
+    @Volatile internal var nextNotice=""
+    internal fun advance(id:Int,remote:Boolean=false){
+        val f=film?:return
+        if(id!=f.id || !f.hasNext || closed)return
+        if(f.uri==null){
+            if(!remote)send("V advance $id")
+            return
+        }
+        val ep=f.queue.firstOrNull()?:return
+        if(!selecting.compareAndSet(false,true))return
+        thread(name="RoomNext"){
+            try{
+                check(f.queueRevision==null || f.queueRevision==shelf.current.revision)
+                publish(Uri.parse(ep.uri),id,ep.id,0,f.queueRevision,f.queue.drop(1))
+            }catch(_:Exception){
+                if(film===f){
+                    nextNotice="下一话不可用，请检查片源或重新选片"
+                    send("V unavailable $id")
+                }
+            }finally{selecting.set(false)}
+        }
     }
     private fun libraryPacket(s:String){
         if(s.length>10000)return
@@ -402,14 +427,23 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
             val group=q.getInt("group")
             val version=q.optString("version")
             if(group>=0 && version!=view.revision)return errorReply("共享目录已变化，请刷新")
-            if(q.optBoolean("play")){
+            if(q.optBoolean("poster")){
+                val hash=view.series.getOrNull(group)?.episodes?.firstOrNull()?.poster.orEmpty()
+                if(hash.isBlank() || !posterBusy.compareAndSet(false,true))return errorReply("海报不可用")
+                thread(name="ShelfPoster"){
+                    try{
+                        val jpg=runCatching{dev.cxr.byp.banying.shelfPoster(context,hash)}.getOrDefault("")
+                        if(shelf.current===view && connected)reply(org.json.JSONObject().put("image",jpg))
+                    }finally{posterBusy.set(false)}
+                }
+            }else if(q.optBoolean("play")){
                 val base=q.getInt("base")
                 val ep=view.episode(version,group,q.getInt("index"))?:return errorReply("对方已停止共享或该集不可用")
                 if(base!=(film?.id?:0))return errorReply("影片已更换，请重新选片")
                 if(!selecting.compareAndSet(false,true))return errorReply("正在准备另一部影片")
                 thread(name="PeerSelect"){
                     try{
-                        publish(Uri.parse(ep.uri),base,ep.id,0,view.revision)
+                        publish(Uri.parse(ep.uri),base,ep.id,0,view.revision,view.series[group].episodes.drop(q.getInt("index")+1))
                         reply(org.json.JSONObject().put("accepted",true))
                     }catch(_:Exception){errorReply("投屏失败，请检查共享状态或对方的片源连接")}
                     finally{selecting.set(false)}
@@ -417,7 +451,8 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
             }else{
                 val page=view.page(group,q.getInt("page"),q.optString("filter").take(50))
                 val rows=org.json.JSONArray()
-                for(row in page.rows)rows.put(org.json.JSONArray().put(row.index).put(row.label).put(row.count))
+                for(row in page.rows)rows.put(org.json.JSONArray().put(row.index).put(row.label).put(row.count)
+                    .put(group<0 && view.series[row.index].episodes.firstOrNull()?.poster?.isNotBlank()==true))
                 reply(org.json.JSONObject().put("total",page.total).put("rows",rows))
             }
         }.onFailure{Log.w("Duo","Invalid shelf message")}
@@ -452,7 +487,9 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                 lastPacket=elapsedRealtime()
                 when(s.first()){
                     'A' -> peerAway=s=="A 1"
-                    'V' -> if(s.startsWith("V browse ") || s.startsWith("V result "))libraryPacket(s) else if(!host && s=="V guestMovie")guestEnabled=true else if(s.startsWith("V sub ") && s.length<64)receiveTrack(s) else canvases.receive(s)
+                    'V' -> if(s.startsWith("V advance "))s.drop(10).toIntOrNull()?.let{advance(it,true)}
+                        else if(s=="V unavailable "+film?.id)nextNotice="下一话不可用，请检查片源或重新选片"
+                        else if(s.startsWith("V browse ") || s.startsWith("V result "))libraryPacket(s) else if(!host && s=="V guestMovie")guestEnabled=true else if(s.startsWith("V sub ") && s.length<64)receiveTrack(s) else canvases.receive(s)
                     'G' -> if(host && s.length<64)acceptGuest(s)
                     'J' -> if(!host)confirmGuest(s)
                     'H' -> if(s.length<=32)friendAim=PeerAim.parse(s,film?.id,lastPacket)

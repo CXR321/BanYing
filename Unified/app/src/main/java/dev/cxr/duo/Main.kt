@@ -368,6 +368,7 @@ fun Cinema() {
         when(cmd){
             "anime" -> anime.toggle()
             "pan" -> pan.cycle()
+            "next" -> current?.let{room.advance(it.id)}
             "play" -> if(ready)sync.command(if(sync.wanted)"P 0" else "P 1")
             "away" -> host.leaveForPicker("away")
             "exit" -> host.leaveRoom()
@@ -534,6 +535,10 @@ fun Cinema() {
             if(room.pickerMessage.isNotBlank()){
                 status=room.pickerMessage;room.pickerMessage="";playlist=true;visible=true
             }
+            if(room.nextNotice.isNotEmpty()){
+                android.widget.Toast.makeText(host,room.nextNotice,android.widget.Toast.LENGTH_SHORT).show()
+                room.nextNotice=""
+            }
             sync.tick()
             if(!room.host && canPick && current==null && status=="已连接，等待房主选片")status="双方均可选片 · 点选片分享自己的视频"
             mic=room.mic
@@ -634,7 +639,7 @@ fun Cinema() {
         AttachmentPanel("remote") {
             if(browsing && !room.closed) LibraryPanel(items,shelfAvailable,status,mic,{action(it)},{publish(it.uri)})
             else Deck(pan.label,anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,visible,playing,position,duration,status,
-                zoom,distance,tilt,trim,curve,headSeconds,showFriend,mic,settings,canPick,environment,dmOn,timeline!=null,!ready && !empty && status.contains("失败"),{action(it)},{seek((it*duration).toInt())})
+                zoom,distance,tilt,trim,curve,headSeconds,showFriend,mic,settings,canPick,current?.hasNext==true,environment,dmOn,timeline!=null,!ready && !empty && status.contains("失败"),{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->
         spatial=scene

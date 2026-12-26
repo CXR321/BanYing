@@ -32,7 +32,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 @Composable fun Deck(panLabel:String,animeLabel:String,viaVlc:Boolean,moving:Boolean,title:String,subOn:Boolean, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
-    zoom:Int,distance:Int,tilt:Int,trim:Int, curve:Int, headSeconds:Int, showFriend:Boolean, mic:Boolean, settings:Boolean, canPick:Boolean,environment:Int,dmOn:Boolean,hasDm:Boolean,retry:Boolean,
+    zoom:Int,distance:Int,tilt:Int,trim:Int, curve:Int, headSeconds:Int, showFriend:Boolean, mic:Boolean, settings:Boolean, canPick:Boolean,hasNext:Boolean,environment:Int,dmOn:Boolean,hasDm:Boolean,retry:Boolean,
     act:(String)->Unit, seek:(Float)->Unit){
     var more by remember(visible,settings,title){ mutableStateOf(false) }
     var confirm by remember(more){mutableStateOf(false)}
@@ -57,6 +57,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 Label("一起看",mint,19)
                 Label(message.ifBlank { title },pale,19,Modifier.weight(1f).padding(horizontal=14.dp))
                 Pill(if(mic)"关麦" else "开麦",mic){act("mic")}
+                if(hasNext)Pill("下一话"){act("next")}
                 if(canPick)Pill("选片"){act("list")}
                 Pill("收起"){act("hide")}
             }
