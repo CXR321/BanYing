@@ -227,8 +227,8 @@ class Link {
  SSLSocket s=control;if(s==null)throw new IOException();
  try{
  JSONObject m=new JSONObject().put("url",url).put("post",post);
- if(!url.startsWith("/img/")&&!url.startsWith("/state?pan="))m.put("files",new JSONArray(files.keySet())).put("free",Environment.getExternalStorageDirectory().getUsableSpace());
- if(!url.startsWith("/img/")&&!url.startsWith("/state?pan=")){
+ if(!url.startsWith("/img/")&&!url.startsWith("/state?pan=")&&!url.startsWith("/state?cast="))m.put("files",new JSONArray(files.keySet())).put("free",Environment.getExternalStorageDirectory().getUsableSpace());
+ if(!url.startsWith("/img/")&&!url.startsWith("/state?pan=")&&!url.startsWith("/state?cast=")){
  JSONObject records=new JSONObject();
  for(Map.Entry<String,?> entry:app.getSharedPreferences("history",0).getAll().entrySet())records.put(entry.getKey(),new JSONObject((String)entry.getValue()));
  m.put("progress",records);

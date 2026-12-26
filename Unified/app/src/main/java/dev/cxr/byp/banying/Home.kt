@@ -277,7 +277,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                     }
                     return json(JSONObject().put("removed",num))
                 }
-                "/cast"->return json(CastLookup.query(arg("kind"),arg("value"),arg("page").toInt()))
+                "/cast"->return json(CastLookup.query(host,arg("kind"),arg("value"),arg("page").toInt()))
                 "/peer"->{
                     val peer=room?:return bad()
                     var token=""

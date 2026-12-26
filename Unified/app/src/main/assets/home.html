@@ -45,6 +45,18 @@ dialog .peerTools input#peerFilter{width:32%;margin:0;padding:11px 15px}
 .peerFoot{padding-top:10px;border-top:1px solid #ffffff17}
 @media(max-width:700px){#peerCards.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.peerFoot small{display:none}}
 
+dialog:has(#credits){width:min(910px,95vw);padding:22px 26px;max-height:94vh}
+.creditHead,.creditTools,#creditFoot{display:flex;align-items:center;gap:14px}
+.creditHead .grow{flex:1;min-width:0}.creditHead b{font-size:20px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.creditHead img,.creditCard img{width:44px;height:59px;object-fit:cover;border-radius:8px}
+.creditTools{margin:8px 0}.creditTools input{flex:1;min-width:0}
+#creditRows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-height:calc(94vh - 259px);overflow-y:auto;scrollbar-width:thin;padding:2px 6px 4px 2px}
+.creditCard{display:flex;align-items:center;gap:14px;text-align:left;padding:12px 16px;background:#ffffff0c;border-radius:16px;min-height:82px;border:2px solid transparent}
+.creditCard:hover{border-color:#ffb4c4;background:#ff93ac19}.creditCard div{flex:1;min-width:0}
+.creditCard b,.creditCard small{display:block;white-space:normal;overflow-wrap:anywhere}.creditCard b{font-size:18px}.creditCard small{color:#f7b7c9;margin-top:4px;font-size:16px}
+.creditMark{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:#ffabc921;color:#ffc7d3;font-size:22px}
+.creditCard:nth-child(4n+2) .creditMark,.creditCard:nth-child(4n+3) .creditMark{background:#8d84ed32;color:#ccc5ff}
+@media(max-width:610px){#creditRows{grid-template-columns:1fr}.creditHead img{display:none}}
 </style><body><div id="app"></div><dialog id="dlg"></dialog><script>
 const  $=id=>document.getElementById(id), app=$('app'), d=$('dlg'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const paths={caption:'M3 4H21V20H3Z M5 11H8 M11 11H19 M5 15H13 M16 15H19',play:'M7 4L21 12L7 20Z',pause:'M7 5V19M17 5V19',search:'M20 20L16 16M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10',friends:'M3 20V18Q3 14 9 14T15 18V20M13 7A4 4 0 1 1 5 7A4 4 0 1 1 13 7M16 4Q22 7 16 11M17 14Q22 15 21 20',heart:'M12 21L3 12C-2 4 7 0 12 6C17 0 26 4 21 12Z',plus:'M12 4V20M4 12H20',x:'M6 6L18 18M18 6L6 18',back:'M20 12H4M11 5L4 12L11 19',pc:'M2 4H22V17H2ZM12 17V21M8 21H16',file:'M2 6H9L11 8H22V20H2Z',down:'M12 3V16M6 10L12 16L18 10M4 18V21H20V18',next:'M8 5L15 12L8 19',list:'M4 6H20M4 12H20M4 18H20'}
@@ -111,7 +123,7 @@ const normalize=v=>String(v||'').normalize('NFKC').toLowerCase().replace(/[\s._�
 
 if(side)document.documentElement.classList.add("stage")
 const api=async(path,args={})=>{
- const r=await fetch('/'+path+'?'+new URLSearchParams(args),{method:['remove-local','cloud'].includes(path)?'POST':'GET',headers:{'X-Session':'__SESSION__'},signal:AbortSignal.timeout(path==='cloud'?44000:18000)})
+ const r=await fetch('/'+path+'?'+new URLSearchParams(args),{method:['remove-local','cloud'].includes(path)?'POST':'GET',headers:{'X-Session':'__SESSION__'},signal:AbortSignal.timeout(path==='cloud'?44000:path==='cast'?23000:18000)})
  if(!r.ok)throw Error(path)
  return r.json()
 }
@@ -215,7 +227,7 @@ setInterval(()=>{if(active&&paired&&!online&&(checking||Date.now()-firstCheck<12
 setInterval(()=>refresh(),5500)
 d.onclose=()=>{stopVoice();if(changed&&active&&!busy)refresh()}
 function navigateTab(n){gridLimit=side?12:24;if(n===4){pcPath='';pcLimit=70}tab=n;d.close();draw();scrollTo(0,0)}
-function back(){if(d.open&&$('peerCards')&&peerView?.group>=0)peerBack();else if(d.open&&$('mediaRows')&&(mediaPath||$('mediaQuery').value))upMedia();else if(d.open)d.close();else if(tab===4&&pcPath)upPC();else if(tab===5)navigateTab(1);else if(tab)navigateTab(0);else if(side)act('back');else return false;return true}
+function back(){if(d.open&&$("credits"))castBack();else if(d.open&&$('peerCards')&&peerView?.group>=0)peerBack();else if(d.open&&$('mediaRows')&&(mediaPath||$('mediaQuery').value))upMedia();else if(d.open)d.close();else if(tab===4&&pcPath)upPC();else if(tab===5)navigateTab(1);else if(tab)navigateTab(0);else if(side)act('back');else return false;return true}
 function playLabel(x){return picking?(hasFilm?'更换投屏':'投到放映室'):side?'投到银幕':x.sec?'进影院继续看':'进影院播放'}
 function src(x){return x.num?'头显原片':online?'电脑串流':checking?'正在同步':'电脑离线'}
 function card(i,wide=false){
@@ -354,7 +366,7 @@ function detail(i,n){
  for(const t of groups)for(const j of t.versions)byFile.set(j,t)
  const x=a.eps[n]
  if(!x)return
- modal('影片详情','<div class="series"><div class="seriesInfo">'+(a.pic?'<img class="poster" onerror="this.remove()" src="'+a.pic+'">':'')+'<div><h2>'+title(i)+'</h2><div id="selectedTitle"></div><small id="selectedSource"></small></div>'+btn('声优','castSearch('+i+')','','pill')+btn(favorites.has(a.key)?'已收藏':'收藏','star('+i+','+n+')','heart','pill favoriteAction')+'</div><div id="episodeActions"></div>'+(indices.length>1?'<div class="epNav"><b>选集 · 已看 '+progress(a)+'</b><div id="epPages"></div></div><div class="episodeGrid"></div>':'')+'</div>')
+ modal('影片详情','<div class="series"><div class="seriesInfo">'+(a.pic?'<img class="poster" onerror="this.remove()" src="'+a.pic+'">':'')+'<div><h2>'+title(i)+'</h2><div id="selectedTitle"></div><small id="selectedSource"></small></div>'+btn('声优','castSearch('+i+','+n+')','','pill castAction')+btn(favorites.has(a.key)?'已收藏':'收藏','star('+i+','+n+')','heart','pill favoriteAction')+'</div><div id="episodeActions"></div>'+(indices.length>1?'<div class="epNav"><b>选集 · 已看 '+progress(a)+'</b><div id="epPages"></div></div><div class="episodeGrid"></div>':'')+'</div>')
  let selected=n
  function select(j){
   selected=j
@@ -362,6 +374,7 @@ function detail(i,n){
   $('selectedTitle').textContent=e.ep||e.name||'正片'
   const group=byFile.get(j)
   $('selectedSource').textContent=[src(e),time(e.duration),e.sec?'上次看到 '+time(e.sec):'',e.headsetSeen?'头显已看 · 电脑待同步':e.cloudHistory==='ack'?'弹弹play 已上传':e.cloudHistory==='unconfirmed'?'云端未确认':'',group.versions.length>1?e.name:''].filter(Boolean).join(' · ')
+  d.querySelector('.seriesInfo .castAction').onclick=()=>castSearch(i,j)
   d.querySelector('.seriesInfo .favoriteAction').onclick=()=>star(i,j)
   $('episodeActions').innerHTML=btn(playLabel(e),'play('+i+','+j+')','play','btn primary')+
     (group.versions.length>1?btn('版本 '+(group.versions.indexOf(j)+1)+'/'+group.versions.length,'versions('+i+','+j+')','','pill'):'')+
@@ -681,58 +694,136 @@ async function publishTitles(on){
   if(d.open)peerLibrary()
  }catch{if(d.open)modal('共享失败','<p>请检查电脑连接和已识别的番剧。</p>'+btn('返回','peerLibrary()'))}
 }
-let castSession=0,castLocal,castMovies,castIndex
-const castName=n=>n.native||n.full||n.romaji||'未知'
-const aired=n=>[n.startDate.year,n.startDate.month,n.startDate.day].map(v=>String(v||0).padStart(2,'0')).join('-')
-function castLocalIndex(n){
- if(castLocal.has(n.id))return castLocal.get(n.id)
- const keys=Object.values(n.title).filter(Boolean).map(normalize)
- const i=data.findIndex(g=>keys.includes(normalize(g.name))||keys.some(k=>k.length>=4&&normalize(g.eps[0]?.aliases).includes(k)&&(!g.eps[0].air||Math.floor(g.eps[0].air/10000)===n.startDate.year)))
- castLocal.set(n.id,i)
- return i
+let castSession=0,castOrigin,castTrail=[]
+const castName=n=>n?.native||n?.full||n?.romaji||'未知'
+const aired=m=>[m.startDate?.year,m.startDate?.month,m.startDate?.day].map(v=>String(v||0).padStart(2,'0')).join('-')
+function castLocalIndex(m){
+ const exact=data.findIndex(g=>Number(g.eps[0]?.anilist)===m.id)
+ if(exact>=0)return exact
+ const keys=Object.values(m.title||{}).filter(Boolean).map(normalize)
+ return data.findIndex(g=>!g.eps[0]?.anilist&&(keys.includes(normalize(g.name))||keys.some(k=>k.length>=5&&normalize(g.eps[0]?.aliases).includes(k)&&Math.floor(g.eps[0].air/10000)===m.startDate?.year)))
 }
-async function castSearch(i,term){
- const session=++castSession
- castIndex=i;castLocal=new Map()
- const q=term||data[i].name
- modal('查声优 · AniList','<p>按片名联网查询日语配音，可改用日文或罗马字。</p><input maxlength="120" id="voiceQuery"><div class="actions">'+btn('搜索','castSearch('+i+',$(&quot;voiceQuery&quot;).value)')+btn('返回选集','detail('+i+')')+'</div><div class="scroll" id="voiceList">查询中…</div>')
- $('voiceQuery').value=q
- const out=$('voiceList')
- try{
-  const r=await api('cast',{kind:'search',value:q,page:1})
-  if(session!==castSession)return
-  if(!r.Page.media.length&&!term){
-   const alt=String(data[i].eps[0]?.aliases||'').split(/\s+/).filter(v=>/[ぁ-ヿ]/.test(v)).sort((a,b)=>b.length-a.length)[0]
-   if(alt&&alt!==q)return castSearch(i,alt)
+function castBack(){
+ ++castSession
+ if(castTrail.length>1){castTrail.pop();return castRender()}
+ const i=data.findIndex(g=>g.key===castOrigin.key)
+ if(i<0)return d.close()
+ const j=data[i].eps.findIndex(e=>e.id===castOrigin.ep)
+ detail(i,j<0?undefined:j)
+}
+function castSearch(i,n){
+ const g=data[i],e=g.eps[n]||g.eps[0]
+ castOrigin={key:g.key,name:g.name,ep:e.id,aliases:e.aliases||'',pic:g.pic}
+ const id=Number(localStorage.getItem('credits:'+g.key)||e.anilist)
+ castTrail=[{kind:id?'cast':'auto',id,label:g.name,pic:g.pic,root:true}]
+ castRender()
+}
+function castChange(){
+ castTrail.push({kind:'search',label:castOrigin.name,root:true})
+ castRender()
+}
+function castOpen(entry){
+ if(entry.localKey){
+  const i=data.findIndex(g=>g.key===entry.localKey)
+  if(i>=0){++castSession;return detail(i)}
+ }
+ if(entry.pick){
+  localStorage.setItem('credits:'+castOrigin.key,entry.id)
+  castTrail=[{...entry,root:true,pic:castOrigin.pic}]
+ }else castTrail.push(entry)
+ castRender()
+}
+async function castFetch(kind,value,page=1){
+ const r=await api('cast',{kind,value,page})
+ if(r.error)throw Error(r.error)
+ return r
+}
+async function castRender(){
+ const session=++castSession,view=castTrail.at(-1)
+ const staff=view.kind==='staff',search=view.kind==='search'
+ modal(search?'匹配番剧':staff?'出演作品':'角色与声优','<div id="credits"><div class="creditHead">'+btn(castTrail.length>1?'返回':'返回选集','castBack()','back','pill')+
+  (view.pic?'<img src="'+view.pic+'" onerror="this.remove()">':'')+'<div class="grow"><b id="creditName">'+esc(view.label)+'</b><small id="creditStatus">正在查询…</small></div>'+
+  (view.root&&!search?btn('更换匹配','castChange()','','pill'):'')+'</div>'+
+  '<div class="creditTools"><input maxlength="120" id="voiceQuery" placeholder="'+(search?'中文、日文或罗马字':staff?'筛选作品或角色':'筛选角色或声优')+'">'+(search?btn('搜索','castRun()','','pill primary'):'')+'</div>'+
+  '<div id="creditRows"></div><div id="creditFoot"></div></div>')
+ const out=$('creditRows'),status=$('creditStatus'),input=$('voiceQuery'),foot=$('creditFoot')
+ const live=()=>session===castSession&&d.open&&out.isConnected
+ const rows=[],seen=new Set()
+ function drawRows(){
+  const filter=search?'':normalize(input.value)
+  const hits=rows.filter(x=>!filter||normalize(x.name+x.sub+x.alt).includes(filter))
+  out.replaceChildren()
+  for(const row of hits){
+   const el=document.createElement('button')
+   el.className='creditCard'
+   el.onclick=()=>{view.scroll=out.scrollTop;castOpen(row.next)}
+   el.innerHTML=(row.pic?'<img src="'+row.pic+'" onerror="this.remove()">':'<span class="creditMark">'+esc(Array.from(row.name)[0]||'·')+'</span>')+
+    '<div><b>'+esc(row.name)+'</b><small>'+esc(row.sub)+'</small></div><span>›</span>'
+   out.append(el)
   }
-  out.innerHTML=r.Page.media.map(m=>item(esc(castName(m.title)),aired(m),'castShow('+m.id+')')).join('')||'没有匹配结果，试试日文原名'
- }catch{out.textContent='无法连接 AniList，请稍后再试'}
-}
-async function castShow(id,staff=false){
- const session=++castSession
- const back=staff?'castShow('+castMovies+')':'castSearch('+castIndex+')'
- if(!staff){castMovies=id}
- modal(staff?'出演作品 · 片库优先':'角色与声优',btn('返回',back)+'<small id="castStatus">正在查询 AniList…</small><div class="scroll" id="castRows"></div>')
- const out=$('castRows'),status=$('castStatus'),rows=[]
+  if(!hits.length)out.textContent=rows.length?'没有符合筛选条件的结果':search?'未匹配到番剧，试试日文或罗马字。':'暂无已登记的日语配音资料。'
+  status.textContent=staff?'片库优先 · 开播时间倒序 · '+rows.length+' 条':search?'选择正确的作品后会记住匹配':'日语配音 · '+rows.length+' 条 · 点声优查看出演作品'
+ }
+ if(search){
+  input.value=view.label
+  window.castRun=()=>{if(live()&&input.value.trim()){view.label=input.value.trim();castRender()}}
+  input.onkeydown=e=>{if(e.key==='Enter')window.castRun()}
+ }else input.oninput=drawRows
  try{
-  for(let page=1;page<=60&&out.isConnected;page++){
-   const r=await api('cast',{kind:staff?'staff':'cast',value:id,page})
-   if(session!==castSession||!out.isConnected)return
-   const list=staff?r.Staff.characterMedia:r.Media.characters
+  if(search||view.kind==='auto'){
+   const terms=[view.label]
+   if(!search){
+    const alt=castOrigin.aliases.split(/\s+/).filter(v=>/[ぁ-ヿ]/.test(v)).sort((a,b)=>b.length-a.length)[0]
+    if(alt)terms.push(alt)
+   }
+   let options=[]
+   for(const term of new Set(terms)){
+    options=(await castFetch('search',term.slice(0,120))).Page.media
+    if(!live())return
+    if(options.length)break
+   }
+   if(search){
+    for(const m of options)rows.push({name:castName(m.title),sub:[m.startDate.year,m.title.romaji].filter(Boolean).join(' · '),next:{kind:'cast',id:m.id,label:castName(m.title),pick:true}})
+    drawRows();return
+   }
+   if(!options.length){view.kind='search';return castRender()}
+   const selected=options.find(m=>castLocalIndex(m)>=0&&data[castLocalIndex(m)].key===castOrigin.key)||options[0]
+   view.id=selected.id;view.kind='cast'
+  }
+  for(let page=1;page<=60&&live();page++){
+   const result=await castFetch(view.kind,view.id,page)
+   if(!live())return
+   if(!staff&&page===1&&result.Media.title){
+    const native=castName(result.Media.title)
+    $('creditName').textContent=view.label+(native!==view.label?' · '+native:'')
+   }
+   const list=staff?result.Staff.characterMedia:result.Media.characters
    for(const edge of list.edges){
     if(staff){
      const m=edge.node
-     if(!m||m.isAdult)continue
-     const i=castLocalIndex(m),date=aired(m)
-     rows.push({date,local:i>=0,html:item(esc((i>=0?'片库 · '+data[i].name:castName(m.title))),date+' · '+esc(edge.characters.map(c=>castName(c.name)).join('、')),i>=0?'detail('+i+')':'castShow('+m.id+')')})
-    }else for(const v of edge.voiceActors)rows.push({html:item(esc(castName(edge.node.name)),esc(castName(v.name)),'castShow('+v.id+',true)')})
+     if(!m||m.isAdult||m.type!=='ANIME')continue
+     const roles=(edge.characters||[]).map(c=>castName(c.name)).join('、')
+     const k=m.id+':'+roles
+     if(seen.has(k))continue
+     seen.add(k)
+     const local=data[castLocalIndex(m)],date=aired(m),name=local?.name||castName(m.title)
+     rows.push({date,local:!!local,name,pic:local?.pic,sub:(local?'片库 · ':'')+(m.startDate.year?date.slice(0,m.startDate.month?7:4):'未定')+' · '+roles,alt:m.title.romaji,next:{kind:'cast',id:m.id,label:name,localKey:local?.key}})
+    }else for(const v of edge.voiceActors||[]){
+     const actor=castName(v.name),role=castName(edge.node.name)
+     rows.push({name:role,sub:'CV　'+actor,alt:[v.name.full,edge.node.name.full].join(' '),next:{kind:'staff',id:v.id,label:actor}})
+    }
    }
    if(staff)rows.sort((a,b)=>b.local-a.local||b.date.localeCompare(a.date))
-   out.innerHTML=rows.map(x=>x.html).join('')
-   status.textContent=rows.length+' 条'+(list.pageInfo.hasNextPage?' · 继续加载…':'')
+   drawRows()
+   if(view.scroll)out.scrollTop=view.scroll
    if(!list.pageInfo.hasNextPage)break
+   status.textContent+=' · 加载中'
   }
- }catch{status.textContent='部分资料未能加载，请稍后重试'}
+ }catch(e){
+  if(!live())return
+  status.textContent=e.message==='cast'||e.message.length>80?'查询失败，请检查连接':e.message
+  foot.innerHTML=btn('重试','castRender()','','pill primary')+(view.root&&!search?'':btn('返回','castBack()','','pill'))
+ }
 }
 
 function roomBar(){

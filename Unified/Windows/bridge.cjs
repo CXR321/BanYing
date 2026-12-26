@@ -166,6 +166,7 @@ const server=http.createServer(async(req,res)=>{
  const u=new URL(req.url,'http://localhost'),p=u.pathname
  if(p==='/'){return res.writeHead(404).end()}
  if(req.headers['x-shelf']!==token)return res.writeHead(403).end()
+ if(p==='/state'&&u.searchParams.has('cast'))return res.end(JSON.stringify(require('./cast.cjs')(u.searchParams)))
  if(/^\/img\/[a-f0-9]{32,40}$/i.test(p)){
  const k=p.slice(5),f=k.length===40?path.join(cache,'Image',k):path.join(cache,'LibraryImage',k+'.jpg')
  res.setHeader('Content-Type','image/jpeg');return res.end(fs.readFileSync(f))
