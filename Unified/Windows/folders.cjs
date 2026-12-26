@@ -1,5 +1,6 @@
 'use strict'
 const fs=require('fs'),path=require('path'),crypto=require('crypto')
+const MAX_SUB_BYTES=8*1024*1024
 const formats=/\.(mp4|mkv|m4v|mov|webm|avi|ts|wmv|flv|m2ts|mts|mpg|mpeg|3gp|ogv)$/i
 function key(p){return path.resolve(p).toLowerCase()}
 function allowed(root,p){
@@ -101,7 +102,7 @@ function tracks(roots,x){
   const file=path.join(dir,ent.name)
   if(!allowed(roots,file))continue
   const size=fs.statSync(file).size
-  if(!size||size>2097152)continue
+  if(!size||size>MAX_SUB_BYTES)continue
   out.push({name:ent.name,file,id:fileId(file),score:subScore(movie,ent.name)})
  }
  // A movie with one adjacent track often has a translated subtitle name.
@@ -115,7 +116,7 @@ function subtitles(roots,x,pick){
  const result={files:all.map(({name,id})=>({name,id})),auto:auto?.id||''}
  if(chosen){
   const bytes=fs.readFileSync(chosen.file)
-  if(bytes.length>2097152)throw Error('Subtitle too large')
+  if(bytes.length>MAX_SUB_BYTES)throw Error('Subtitle too large')
   result.content=bytes.toString('base64');result.name=chosen.name
  }
  return result
@@ -127,7 +128,7 @@ const runTool=require('node:util').promisify(require('node:child_process').execF
 const pendingSubs=new Map()
 async function cachedSub(key,load){
  if(pendingSubs.has(key))return pendingSubs.get(key)
- if(pendingSubs.size>=24)pendingSubs.delete(pendingSubs.keys().next().value)
+ if(pendingSubs.size>=10)pendingSubs.delete(pendingSubs.keys().next().value)
  const task=load()
  pendingSubs.set(key,task)
  try{return await task}catch(e){pendingSubs.delete(key);throw e}
@@ -135,7 +136,7 @@ async function cachedSub(key,load){
 async function withEmbedded(roots,x,pick,player){
  const result=subtitles(roots,x,pick)
  if(!player||!allowed(roots,x.path)||!/[.]mkv$/i.test(x.path))return result
- const tool=(name,args)=>runTool(path.join(player,'ffmpeg',name+'.exe'),['-v','error','-protocol_whitelist','file','-f','matroska','-i',x.path,...args],{windowsHide:true,timeout:18000,maxBuffer:2097152,encoding:'buffer'})
+ const tool=(name,args)=>runTool(path.join(player,'ffmpeg',name+'.exe'),['-v','error','-protocol_whitelist','file','-f','matroska','-i',x.path,...args],{windowsHide:true,timeout:18000,maxBuffer:MAX_SUB_BYTES,encoding:'buffer'})
  try{
   const stat=fs.statSync(x.path),key=JSON.stringify([x.path,stat.size,stat.mtimeMs])
   const tracks=await cachedSub(key,async()=>{

@@ -67,10 +67,11 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 
-@Composable fun Deck(panLabel:String,animeLabel:String,viaVlc:Boolean,moving:Boolean,title:String,subOn:Boolean, hasDm:Boolean, dmOn:Boolean, dmLabel:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
+@Composable internal fun Deck(sounds:()->List<dev.cxr.arc.Sound>,panLabel:String,animeLabel:String,viaVlc:Boolean,moving:Boolean,title:String,subOn:Boolean, hasDm:Boolean, dmOn:Boolean, dmLabel:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
     zoom:Int, distance:Int, tilt:Int, curve:Int, speed:Float, settings:Boolean, playlist:Boolean, autoplay:Boolean, environment:Int,current:Int,trim:Int,
     titles:List<String>, select:(Int)->Unit,act:(String)->Unit, seek:(Float)->Unit){
     var browse by remember(current,playlist){ mutableIntStateOf(current) }
+    var audio by remember(visible,title,duration){mutableStateOf(false)}
     var more by remember(visible,settings,playlist){ mutableStateOf(false) }
 
     val submit by rememberUpdatedState(seek)
@@ -83,6 +84,10 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
             .background(Brush.verticalGradient(listOf(Color(0xe3242430),Color(0xe011131d))))
             .border(1.dp,Color(0x35ffffff),RoundedCornerShape(40.dp)).padding(24.dp,14.dp),
             horizontalAlignment=Alignment.CenterHorizontally){
+            if(audio){
+                dev.cxr.arc.AudioMenu(sounds,act){audio=false}
+                return@Column
+            }
             if(settings && moving){
                 dev.cxr.arc.MoveControls(act)
                 return@Column
@@ -96,6 +101,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 Label(message.ifBlank { dmLabel.ifBlank { title } },pale,19,Modifier.weight(1f).padding(horizontal=14.dp))
                 if(titles.size>1)Pill("选集",playlist){act("list")}
                 Pill("选片"){act("library")}
+                Pill("音轨"){audio=true;act("tools")}
                 Pill("收起"){act("hide")}
             }
             Row(verticalAlignment=Alignment.CenterVertically){
@@ -240,5 +246,25 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
         Pill("${trim}° 归零"){act("level")}
         Pill("右转 1°"){act("right")}
         if(friend!=null)Pill(if(friend)"好友指示 · 开" else "好友指示 · 关",friend){act("friend")}
+    }
+}
+
+@Composable internal fun AudioMenu(load:()->List<Sound>,act:(String)->Unit,back:()->Unit){
+    val tracks=remember{runCatching(load).getOrDefault(emptyList())}
+    var page by remember{mutableIntStateOf(0)}
+    Row(verticalAlignment=Alignment.CenterVertically){
+        Label("音轨  ·  仅本机生效",mint,20,Modifier.weight(1f))
+        if(page>0)Pill("上一页"){page--;act("tools")}
+        if((page+1)*4<tracks.size)Pill("下一页"){page++;act("tools")}
+        Pill("返回"){back();act("tools")}
+    }
+    if(tracks.isEmpty())Label("暂未读取到音轨，请在播放开始后重试")
+    tracks.drop(page*4).take(4).forEachIndexed{i,t->
+        Box(Modifier.fillMaxWidth().padding(vertical=3.dp).clip(RoundedCornerShape(16.dp))
+            .background(if(t.active)mint else Color(0x20ffffff))
+            .clickable{val ok=t.active||runCatching(t.choose).getOrDefault(false);back();act(if(ok)"audioChanged" else "audioFailed")}
+            .padding(horizontal=20.dp,vertical=12.dp)){
+            Label((if(t.active)"✓  " else "     ")+(page*4+i+1)+"    "+t.label,if(t.active)ink else pale,20)
+        }
     }
 }

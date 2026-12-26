@@ -17,7 +17,8 @@ import java.nio.charset.Charset
 import java.util.UUID
 import dev.cxr.arc.videoName
 
-private const val MAX=2097152
+internal const val MAX_SUB_BYTES=8*1024*1024
+private const val MAX=MAX_SUB_BYTES
 private val ext=Regex("(?i)[.](ass|ssa|srt|vtt)$")
 private data class Choice(val id:String,val name:String,val uri:Uri?=null)
 private fun uid(s:String)=UUID.nameUUIDFromBytes(s.toByteArray()).toString()
@@ -211,7 +212,7 @@ class Captions(private val ctx:Context){
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class CaptionTrack(name:String,encoded:String){
-    private val source:Subtitle
+    private val source:Subtitle?
     private var styled:StyledAss?=null
     @Synchronized fun close(){styled?.close();styled=null}
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply{
@@ -232,16 +233,17 @@ class CaptionTrack(name:String,encoded:String){
             "srt"->SubripParser()
             else->error("unknown format")
         }
-        source=parser.parseToLegacySubtitle(bytes,0,bytes.size)
-        require(source.eventTimeCount>0)
+        // Avoid parsing thousands of ASS effects twice.
         if(parser is SsaParser)styled=runCatching{StyledAss(bytes)}.onFailure{Log.w("BanSub","ASS fallback",it)}.getOrNull()
-        Log.i("BanSub","loaded "+source.eventTimeCount+" events styled="+(styled!=null))
+        source=if(styled!=null)null else parser.parseToLegacySubtitle(bytes,0,bytes.size).also{require(it.eventTimeCount>0)}
+        Log.i("BanSub","loaded bytes="+bytes.size+" styled="+(styled!=null))
     }
-    fun event(ms:Int)=styled?.event(ms)?:source.getNextEventTimeIndex(ms*1000L)
+    fun event(ms:Int)=styled?.event(ms)?:source?.getNextEventTimeIndex(ms*1000L)?:-1
     @Synchronized fun maskTop(canvas:Canvas,ms:Int){styled?.maskTop(canvas,ms)}
     @Synchronized fun occupiesTop(ms:Int)=styled?.prepare(ms)==true
     @Synchronized fun draw(canvas:Canvas,ms:Int,below:Boolean=false){
         styled?.let{it.draw(canvas,ms,below);return}
+        val source=source?:return
         var firstBaseline=0f
         val index=event(ms)
         if(index!=last||last==-1){

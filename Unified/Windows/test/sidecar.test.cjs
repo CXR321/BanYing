@@ -13,3 +13,13 @@ test('a translated movie subtitle can be unique but cannot cross episodes',t=>{
  fs.writeFileSync(path.join(root,'Feature Film.srt'),'text')
  assert.equal(subtitles(root,movie,'auto').name,'Feature Film.srt')
 })
+test('large ASS sidecars survive transport without lifting the size bound',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'banying-large-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const movie={path:path.join(root,'Feature.mkv')},file=path.join(root,'Feature.ass')
+ fs.writeFileSync(movie.path,'video')
+ fs.writeFileSync(file,Buffer.alloc(5510964,32))
+ assert.equal(Buffer.from(subtitles(root,movie,'auto').content,'base64').length,5510964)
+ fs.truncateSync(file,8*1024*1024+1)
+ assert.equal(subtitles(root,movie,'auto').files.length,0)
+})

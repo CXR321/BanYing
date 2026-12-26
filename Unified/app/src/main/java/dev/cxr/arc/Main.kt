@@ -365,6 +365,8 @@ fun Cinema() {
         stamp++
         visible=true
         when(cmd){
+            "audioFailed" -> status="音轨暂不可用，请尝试其他音轨"
+            "audioChanged" -> status=""
             "anime" -> anime.toggle()
             "pan" -> pan.cycle()
             "subToggle" -> side.captions.toggle()
@@ -671,7 +673,7 @@ fun Cinema() {
                 }
             }){i->
                 local?.getOrNull(i)?.let{ loadQueue(listOf(it),0) }
-            } else Deck(pan.label,anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,dmKey!=null,dmOn,dmLabel,visible,playing,position,duration,status,
+            } else Deck({if(ready)mp.sounds() else emptyList()},pan.label,anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,dmKey!=null,dmOn,dmLabel,visible,playing,position,duration,status,
                 zoom,distance,tilt,curve,speed,settings,playlist,autoplay,environment,current,trim,episodes.map{it.title},::select,{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->

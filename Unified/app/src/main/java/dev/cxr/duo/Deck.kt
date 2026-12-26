@@ -31,9 +31,10 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
         Label(s,if(on) ink else pale)
     }
 }
-@Composable fun Deck(panLabel:String,animeLabel:String,viaVlc:Boolean,moving:Boolean,title:String,subOn:Boolean, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
+@Composable internal fun Deck(sounds:()->List<dev.cxr.arc.Sound>,panLabel:String,animeLabel:String,viaVlc:Boolean,moving:Boolean,title:String,subOn:Boolean, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
     zoom:Int,distance:Int,tilt:Int,trim:Int, curve:Int, headSeconds:Int, showFriend:Boolean, mic:Boolean, settings:Boolean, canPick:Boolean,hasNext:Boolean,environment:Int,dmOn:Boolean,hasDm:Boolean,retry:Boolean,
     act:(String)->Unit, seek:(Float)->Unit){
+    var audio by remember(visible,title,duration){mutableStateOf(false)}
     var more by remember(visible,settings,title){ mutableStateOf(false) }
     var confirm by remember(more){mutableStateOf(false)}
     val submit by rememberUpdatedState(seek)
@@ -45,6 +46,10 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
             .background(Brush.verticalGradient(listOf(Color(0xe3242430),Color(0xe011131d))))
             .border(1.dp,Color(0x35ffffff),RoundedCornerShape(40.dp)).padding(24.dp,14.dp),
             horizontalAlignment=Alignment.CenterHorizontally){
+            if(audio){
+                dev.cxr.arc.AudioMenu(sounds,act){audio=false}
+                return@Column
+            }
             if(settings && moving){
                 dev.cxr.arc.MoveControls(act)
                 return@Column
@@ -59,6 +64,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 Pill(if(mic)"关麦" else "开麦",mic){act("mic")}
                 if(hasNext)Pill("下一话"){act("next")}
                 if(canPick)Pill("选片"){act("list")}
+                Pill("音轨"){audio=true;act("tools")}
                 Pill("收起"){act("hide")}
             }
             Row(verticalAlignment=Alignment.CenterVertically){

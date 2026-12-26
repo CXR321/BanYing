@@ -57,6 +57,14 @@ dialog:has(#credits){width:min(910px,95vw);padding:22px 26px;max-height:94vh}
 .creditMark{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:#ffabc921;color:#ffc7d3;font-size:22px}
 .creditCard:nth-child(4n+2) .creditMark,.creditCard:nth-child(4n+3) .creditMark{background:#8d84ed32;color:#ccc5ff}
 @media(max-width:610px){#creditRows{grid-template-columns:1fr}.creditHead img{display:none}}
+#dlg.browseWide{box-sizing:border-box;width:96vw;height:94vh;max-width:96vw;max-height:94vh;padding:18px 26px;margin:auto;overflow:auto}
+#dlg.browseWide[open],#dlg.browseWide #credits,#dlg.browseWide #peerShelf{display:flex;flex-direction:column}
+#dlg.browseWide .top{flex:none;margin-bottom:8px}
+#dlg.browseWide h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:85%}
+#dlg.browseWide #credits,#dlg.browseWide #peerShelf{flex:1;min-height:160px}
+#dlg.browseWide #creditRows,#dlg.browseWide #peerCards{flex:1;max-height:none;min-height:100px;align-content:start}
+#dlg.browseWide .creditCard b{font-size:20px}
+@media(max-height:700px){#dlg.browseWide{padding:10px 18px}#dlg.browseWide .creditTools{margin:0}#dlg.browseWide #peerCards{margin:6px 0}}
 </style><body><div id="app"></div><dialog id="dlg"></dialog><script>
 const  $=id=>document.getElementById(id), app=$('app'), d=$('dlg'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const paths={caption:'M3 4H21V20H3Z M5 11H8 M11 11H19 M5 15H13 M16 15H19',play:'M7 4L21 12L7 20Z',pause:'M7 5V19M17 5V19',search:'M20 20L16 16M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10',friends:'M3 20V18Q3 14 9 14T15 18V20M13 7A4 4 0 1 1 5 7A4 4 0 1 1 13 7M16 4Q22 7 16 11M17 14Q22 15 21 20',heart:'M12 21L3 12C-2 4 7 0 12 6C17 0 26 4 21 12Z',plus:'M12 4V20M4 12H20',x:'M6 6L18 18M18 6L6 18',back:'M20 12H4M11 5L4 12L11 19',pc:'M2 4H22V17H2ZM12 17V21M8 21H16',file:'M2 6H9L11 8H22V20H2Z',down:'M12 3V16M6 10L12 16L18 10M4 18V21H20V18',next:'M8 5L15 12L8 19',list:'M4 6H20M4 12H20M4 18H20'}
@@ -127,7 +135,7 @@ const api=async(path,args={})=>{
  if(!r.ok)throw Error(path)
  return r.json()
 }
-function modal(s,b){d.innerHTML='<div class="top"><h2>'+s+'</h2>'+btn('','d.close()','x','round')+'</div>'+b;d.scrollTop=0;if(!d.open)d.showModal()}
+function modal(s,b){d.innerHTML='<div class="top"><h2>'+s+'</h2>'+btn('','d.close()','x','round')+'</div>'+b;d.classList.toggle('browseWide',!!d.querySelector('#peerShelf,#credits'));d.scrollTop=0;if(!d.open)d.showModal()}
 function note(s){clearTimeout(toastTimer);document.querySelector('.notice')?.remove();const n=document.createElement('div');n.className='notice';n.textContent=s;(d.open?d:document.body).append(n);toastTimer=setTimeout(()=>n.remove(),3000)}
 const time=t=>t?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):'', title=i=>esc(data[i].name)
 let cacheTimer

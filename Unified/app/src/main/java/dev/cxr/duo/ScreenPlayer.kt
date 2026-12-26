@@ -77,6 +77,19 @@ class ScreenPlayer(context:Context):Playback {
             .build()
     ).build()
     private var listener:Player.Listener?=null
+    internal fun sounds()=exo.currentTracks.groups.filter{it.type==C.TRACK_TYPE_AUDIO}.flatMap{group->
+        (0 until group.length).map{i->
+            val f=group.getTrackFormat(i)
+            val label=dev.cxr.arc.audioName(f.language,f.sampleMimeType)
+            dev.cxr.arc.Sound(label,group.isTrackSelected(i)){
+                if(!group.isTrackSupported(i))false else{
+                    exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
+                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup,i)).build()
+                    true
+                }
+            }
+        }
+    }
     override val currentPosition get()=exo.currentPosition.toInt()
     override val duration get()=exo.duration.coerceIn(0,Int.MAX_VALUE.toLong()).toInt()
     override val isPlaying get()=exo.playWhenReady
