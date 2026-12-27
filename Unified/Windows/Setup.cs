@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Diagnostics;
 using System.IO.Compression;
@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 using Microsoft.Win32;
 using System.Collections.Generic;
 [assembly:AssemblyTitle("番映互联")]
-[assembly:AssemblyVersion("3.8.20.0")]
+[assembly:AssemblyVersion("3.8.21.0")]
 class Wizard:Form {
  static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BanYingConnect");
  static string work=Path.Combine(root,"work"), installed=Path.Combine(root,"BanYing.exe"), exe=Application.ExecutablePath;
@@ -36,14 +36,115 @@ class Wizard:Form {
   File.WriteAllText(Path.Combine(work,"pid"),p.Id.ToString());
   if(p.WaitForExit(1200))throw new Exception("服务启动失败，请检查端口 38761 是否已占用。");
  }
+ static bool ValidPlayer(string path){
+  return !String.IsNullOrWhiteSpace(path)&&File.Exists(Path.Combine(path,"Cache","dandanplay.litedb"))&&File.Exists(Path.Combine(path,"LiteDB.dll"));
+ }
+ static bool Launchable(string dir){
+  return !String.IsNullOrWhiteSpace(dir)&&Path.IsPathRooted(dir)&&!dir.StartsWith(@"\\")&&
+   File.Exists(Path.Combine(dir,"dandanplay.exe"))&&File.Exists(Path.Combine(dir,"LiteDB.dll"));
+ }
+ static string RunningPlayer(){
+  foreach(var proc in Process.GetProcessesByName("dandanplay"))using(proc)try{
+   if(proc.SessionId!=Process.GetCurrentProcess().SessionId)continue;
+   var path=Path.GetDirectoryName(proc.MainModule.FileName);
+   if(Launchable(path))return path;
+  }catch{}
+  return "";
+ }
+ static string DetectPlayer(){
+  var running=RunningPlayer();
+  if(running!="")return running;
+  foreach(string hive in new[]{"HKEY_CURRENT_USER","HKEY_LOCAL_MACHINE"})try{
+   var file=Registry.GetValue(hive+@"\Software\Microsoft\Windows\CurrentVersion\App Paths\dandanplay.exe","",null) as string;
+   if(!String.IsNullOrEmpty(file)){
+    var dir=Path.GetDirectoryName(file.Trim('"'));
+    if(Launchable(dir))return dir;
+   }
+  }catch{}
+  foreach(var folder in new[]{Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolder.CommonDesktopDirectory,Environment.SpecialFolder.Programs,Environment.SpecialFolder.CommonPrograms})try{
+   string rootDir=Environment.GetFolderPath(folder);
+   if(rootDir=="")continue;
+   var dirs=new List<string>{rootDir};
+   foreach(var child in Directory.GetDirectories(rootDir))
+    if(IsPlayerName(Path.GetFileName(child)))dirs.Add(child);
+   foreach(var dir in dirs)foreach(var link in Directory.GetFiles(dir,"*.lnk")){
+    if(!IsPlayerName(Path.GetFileName(link)))continue;
+    // Read only the target, never run a shortcut or pass its arguments.
+    var type=Type.GetTypeFromProgID("WScript.Shell");
+    var obj=type.InvokeMember("CreateShortcut",BindingFlags.InvokeMethod,null,Activator.CreateInstance(type),new object[]{link});
+    var file=(string)obj.GetType().InvokeMember("TargetPath",BindingFlags.GetProperty,null,obj,null);
+    if(String.Equals(Path.GetFileName(file),"dandanplay.exe",StringComparison.OrdinalIgnoreCase)&&Launchable(Path.GetDirectoryName(file)))return Path.GetDirectoryName(file);
+   }
+  }catch{}
+  foreach(string parent in new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"D:\apps",@"C:\apps"}){
+   if(parent=="")continue;
+   var dir=Path.Combine(parent,"dandanplay");
+   if(Launchable(dir))return dir;
+  }
+  return "";
+ }
+ static bool IsPlayerName(string name){
+  return name.Contains("弹弹")||name.IndexOf("dandanplay",StringComparison.OrdinalIgnoreCase)>=0;
+ }
+ static void EnsurePlayer(string dir){
+  if(!Launchable(dir))return;
+  var running=RunningPlayer();
+  if(running==""){
+   using(var proc=Process.Start(new ProcessStartInfo(Path.Combine(dir,"dandanplay.exe")){
+    WorkingDirectory=dir,UseShellExecute=false})){
+    try{proc.WaitForInputIdle(8000);}catch(InvalidOperationException){}
+   }
+  }else if(!String.Equals(running,dir,StringComparison.OrdinalIgnoreCase)){
+   if(ValidPlayer(dir))return; // A different portable library was explicitly selected.
+   throw new Exception("正在运行的弹弹play 与所选目录不同。请核对播放器目录。");
+  }
+  for(int n=0;n<80;n++){
+   var db=new FileInfo(Path.Combine(dir,"Cache","dandanplay.litedb"));
+   if(db.Exists&&db.Length>0)return;
+   System.Threading.Thread.Sleep(250);
+  }
+  throw new Exception("弹弹play 尚未生成片库。请完成首次启动，确认播放器目录后再点「检查片库」。");
+ }
+ // Run the same reader as the installed service, without changing the live configuration or pairing.
+ static string CheckIndex(string cfg){
+  var temp=Path.Combine(Path.GetTempPath(),"BanYing-"+Guid.NewGuid().ToString("N"));
+  Directory.CreateDirectory(Path.Combine(temp,"work"));
+  try{
+   using(var z=new ZipArchive(Assembly.GetExecutingAssembly().GetManifestResourceStream("payload")))
+    z.GetEntry("index.ps1").ExtractToFile(Path.Combine(temp,"index.ps1"));
+   File.WriteAllText(Path.Combine(temp,"work","config.json"),cfg);
+   var si=new ProcessStartInfo(Path.Combine(system,@"WindowsPowerShell\v1.0\powershell.exe"),
+    "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File index.ps1 -CheckLibrary"){
+    WorkingDirectory=temp,CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true};
+   using(var proc=Process.Start(si)){
+    var output=proc.StandardOutput.ReadToEndAsync();
+    var errors=proc.StandardError.ReadToEndAsync();
+    if(!proc.WaitForExit(90000)){proc.Kill();proc.WaitForExit();throw new Exception("片库检查超时，请确认电脑磁盘可用后重试。");}
+    if(proc.ExitCode!=0){
+     var err=errors.Result;
+     if(err.Contains("PSSecurityException"))throw new Exception("Windows 阻止运行片库脚本。请检查脚本策略及弹弹play 文件来源。");
+     throw new Exception("弹弹play 片库读取失败。请检查 Cache 权限、LiteDB.dll 和数据库版本。\n"+err.Substring(0,Math.Min(350,err.Length)));
+    }
+    var counts=output.Result.Trim().Split(',');
+    int total,shared,matched;
+    if(counts.Length!=3||!int.TryParse(counts[0],out total)||!int.TryParse(counts[1],out shared)||!int.TryParse(counts[2],out matched))
+     throw new Exception("未收到片库检查结果，请检查 Windows PowerShell。");
+    if(total==0)return "这个弹弹play 数据库没有视频，请确认播放器目录，或先在弹弹play 中添加视频。";
+    if(shared==0)return "弹弹play 有 "+total+" 条记录，共享目录中可访问的片库视频为 0。请添加实际存放视频的文件夹。";
+    if(matched==0)return "共享目录中有 "+shared+" 个片库视频，但尚无番剧匹配。请在弹弹play 中识别番剧。";
+    return "已匹配 "+matched+" 个番剧文件。弹弹play 共 "+total+" 条记录，所选目录内可读取 "+shared+" 个片库视频。";
+   }
+  }finally{try{Directory.Delete(temp,true);}catch{}}
+ }
  static string ProbeLibrary(){
   try{
    var pair=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(work,"peer.json")));
    using(var client=new System.Net.WebClient()){
     client.Proxy=null;client.Encoding=System.Text.Encoding.UTF8;
-    client.Headers["x-shelf"]=(string)pair["key"];
+
     for(int i=0;i<30;i++){
      System.Threading.Thread.Sleep(500);
+     client.Headers["x-shelf"]=(string)pair["key"];
      var state=json.Deserialize<Dictionary<string,object>>(client.DownloadString("http://127.0.0.1:38761/state"));
      if(!(bool)state["initializing"]&&(bool)state["online"])return "头显已连接。"+(string)state["libraryStatus"];
      if(i==29)return (bool)state["online"]?"头显已连接，片库仍在扫描。":"设置已保存，头显当前离线。请打开番映，检查地址和网络隔离。若头显重装过，请重新配对。\n"+(string)state["libraryStatus"];
@@ -80,7 +181,7 @@ class Wizard:Form {
  }
  TextBox player=new TextBox(),ip=new TextBox();
  ListBox roots=new ListBox();
- Label status=new Label();Button apply=new Button();CheckBox auto=new CheckBox(),sync=new CheckBox();
+ Label status=new Label();Button apply=new Button(),check=new Button();CheckBox auto=new CheckBox(),sync=new CheckBox();
  bool busy,paired;
  CheckBox replace=new CheckBox();
  Label prompt=new Label();
@@ -103,7 +204,7 @@ class Wizard:Form {
   ClientSize=new Size(584,566);
   Add(new Label(),"把电脑片库带进番映",24,21,535,42).Font=new Font(Font.FontFamily,18,FontStyle.Bold);
   Add(prompt,"",26,73,535,30);
-  Folder("弹弹play 便携版目录（选填，不用时留空）",player,112);
+  Folder("弹弹play 目录（检查或连接时自动启动，留空仅共享文件）",player,112);
   Add(new Label(),"共享视频目录（可添加多个，包含各自的子目录）",26,186,535,24);
   Add(roots,"",26,213,436,97);roots.HorizontalScrollbar=true;
   Add(new Button(),"添加…",472,212,84,34).Click+=(s,e)=>{using(var d=new FolderBrowserDialog()){
@@ -112,6 +213,7 @@ class Wizard:Form {
   Add(new Button(),"移除",472,258,84,34).Click+=(s,e)=>{if(roots.SelectedIndex>=0)roots.Items.RemoveAt(roots.SelectedIndex);};
   Add(new Label(),"头显 IPv4 地址（选填，留空沿用已配对地址或自动发现）",26,322,530,25);
   Add(ip,"",26,350,260,30);
+  Add(check,"检查片库",402,346,154,36).Click+=async(s,e)=>await Install(true);
   Add(auto,"登录 Windows 后自动启动",26,385,500,28).Checked=true;
   Add(sync,"同步新观看记录（后台重启可中断下载和做种，需远程访问）",26,415,538,28);
   Add(status,"只为当前用户安装。未勾选同步时只读访问弹弹play。",26,448,535,42);
@@ -131,7 +233,7 @@ class Wizard:Form {
    sync.Checked=cfg.ContainsKey("writeback")&&(bool)cfg["writeback"];
    player.Text=(string)cfg["player"];if(cfg.ContainsKey("libraries")){foreach(var path in (System.Collections.IEnumerable)cfg["libraries"])AddRoot((string)path);}else AddRoot((string)cfg["library"]);
   }catch{}
-  if(player.Text=="")foreach(var p in Process.GetProcessesByName("dandanplay"))try{var path=Path.GetDirectoryName(p.MainModule.FileName);if(File.Exists(Path.Combine(path,"Cache","dandanplay.litedb"))&&File.Exists(Path.Combine(path,"LiteDB.dll")))player.Text=path;break;}catch{}
+  if(player.Text=="")player.Text=DetectPlayer();
  }
  void AddRoot(string path){
   path=Path.GetFullPath(path).TrimEnd('\\')+"\\";
@@ -143,25 +245,44 @@ class Wizard:Form {
   File.WriteAllText(file+".tmp",value);
   if(File.Exists(file))File.Replace(file+".tmp",file,null);else File.Move(file+".tmp",file);
  }
- async Task Install(){
+ async Task Install(bool checkOnly=false){
   if(busy)return;
   bool restart=false;
   try{
    string dir=player.Text.Trim().Trim('"'),address=ip.Text.Trim();
-   if(dir!=""&&(!File.Exists(Path.Combine(dir,"Cache","dandanplay.litedb"))||!File.Exists(Path.Combine(dir,"LiteDB.dll"))))throw new Exception("请选择弹弹play 便携版目录，需包含 Cache 和 LiteDB.dll。");
+   if(dir!=""&&File.Exists(dir)&&String.Equals(Path.GetFileName(dir),"dandanplay.exe",StringComparison.OrdinalIgnoreCase))dir=Path.GetDirectoryName(dir);
+   if(dir!=""&&!ValidPlayer(dir)&&String.Equals(Path.GetFileName(dir.TrimEnd('\\')),"Cache",StringComparison.OrdinalIgnoreCase))
+    dir=Path.GetDirectoryName(dir.TrimEnd('\\'))??dir;
+   if(!ValidPlayer(dir)&&!Launchable(dir)){
+    var found=RunningPlayer();
+    if(found!=""&&MessageBox.Show("检测到正在运行的弹弹play。使用这个目录读取片库？\n"+found,"番映互联",MessageBoxButtons.YesNo)==DialogResult.Yes)dir=found;
+   }
+   if(dir!=""){
+    dir=Path.GetFullPath(dir).TrimEnd('\\');
+    if(!Launchable(dir)&&!ValidPlayer(dir))throw new Exception("请选择含 dandanplay.exe 和 LiteDB.dll 的弹弹play 目录。");
+   }
+   player.Text=dir;
    var paths=new List<string>();foreach(string path in roots.Items){
     if(!Directory.Exists(path))throw new Exception("目录不可用，请检查或移除 "+path);
     paths.Add(path);
    }
-   if(dir=="" && Process.GetProcessesByName("dandanplay").Length>0 &&
-      MessageBox.Show("没有识别到弹弹play 便携版目录。继续将只共享视频文件，不能读取番剧关联。继续安装吗？","番映互联",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+   if(checkOnly&&dir=="")throw new Exception("未指定弹弹play 目录。请打开弹弹play 后重新检查，或选择含 Cache 和 LiteDB.dll 的目录。");
+   if(dir==""&&MessageBox.Show("未设置弹弹play 目录。继续后只能浏览共享文件，没有番剧、弹幕和观看同步。确定只共享文件？","番映互联",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
    if(paths.Count==0)throw new Exception("请选择要同步的视频目录。");
-   if(address!=""&&!System.Text.RegularExpressions.Regex.IsMatch(address,@"^\d{1,3}(\.\d{1,3}){3}$"))throw new Exception("请填写头显 IPv4 地址或留空。");
+   if(!checkOnly&&address!=""&&!System.Text.RegularExpressions.Regex.IsMatch(address,@"^\d{1,3}(\.\d{1,3}){3}$"))throw new Exception("请填写头显 IPv4 地址或留空。");
    bool reuse=paired&&!replace.Checked;
    System.Net.IPAddress parsed;
-   if(address!=""&&(!System.Net.IPAddress.TryParse(address,out parsed)||parsed.ToString()!=address||parsed.GetAddressBytes()[0]==0||parsed.GetAddressBytes()[0]>=224||System.Net.IPAddress.IsLoopback(parsed)))throw new Exception("请填写有效的头显 IPv4 地址。");
+   if(!checkOnly&&address!=""&&(!System.Net.IPAddress.TryParse(address,out parsed)||parsed.ToString()!=address||parsed.GetAddressBytes()[0]==0||parsed.GetAddressBytes()[0]>=224||System.Net.IPAddress.IsLoopback(parsed)))throw new Exception("请填写有效的头显 IPv4 地址。");
    var cfg=json.Serialize(new{player=dir==""?"":Path.GetFullPath(dir),library=paths[0],libraries=paths.ToArray(),writeback=sync.Checked && dir!="",idleRestart=sync.Checked,writebackSince=(long)(DateTime.UtcNow-new DateTime(1970,1,1)).TotalMilliseconds});
-   busy=true;apply.Enabled=false;status.Text="正在准备运行环境…";
+   busy=true;Enabled=false;apply.Enabled=false;check.Enabled=false;status.Text="正在准备运行环境…";
+   if(dir!=""){
+    status.Text="正在启动或连接弹弹play，等待片库就绪…";
+    await Task.Run(()=>EnsurePlayer(dir));
+    status.Text="正在检查弹弹play 数据库与共享目录…";
+    var warning=await Task.Run(()=>CheckIndex(cfg));
+    if(checkOnly){status.Text=warning;MessageBox.Show(warning+"\n\n仅检查当前填写的目录，未保存设置。","弹弹play 片库检查");return;}
+    if(!warning.StartsWith("已匹配")&&MessageBox.Show(warning+"\n\n仍然保存并连接吗？选择「否」返回修改。","片库检查",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){status.Text=warning;return;}
+   }
    restart=Worker()!=null;
    Stop();
    Directory.CreateDirectory(work);
@@ -191,15 +312,15 @@ class Wizard:Form {
     if(auto.Checked)k.SetValue("BanYingConnect",Quote(installed)+" /run");else k.DeleteValue("BanYingConnect",false);
    }
    using(var k=Registry.CurrentUser.CreateSubKey(appKey)){
-    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.8.20");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
+    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.8.21");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
    }
    await Task.Run(()=>Start());
    restart=false;status.Text="已保存配对，正在检查头显和片库…";
    string report=await Task.Run(()=>ProbeLibrary());
-   busy=false;
+   busy=false;Enabled=true;
    MessageBox.Show(report,"番映互联");
-   Close();
-  }catch(Exception e){status.Text=e.Message;if(restart)try{Start();}catch{}}
-  finally{busy=false;apply.Enabled=true;}
+   if(report.StartsWith("头显已连接。已匹配")||dir==""&&report.StartsWith("头显已连接。"))Close();else status.Text=report;
+  }catch(Exception e){status.Text=e.Message;MessageBox.Show(e.Message,"番映互联 · 未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);if(restart)try{Start();}catch{}}
+  finally{busy=false;if(!IsDisposed){Enabled=true;apply.Enabled=true;check.Enabled=true;}}
  }
 }

@@ -1,12 +1,13 @@
-﻿$ErrorActionPreference='Stop'
+﻿param([switch]$CheckLibrary)
+$ErrorActionPreference='Stop'
 $config=Get-Content "$PSScriptRoot/work/config.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $base=$config.player
 $cache="$base\Cache"
-Add-Type -Path "$base\LiteDB.dll"
+Add-Type -LiteralPath "$base\LiteDB.dll"
 $copy="$PSScriptRoot\work\snapshot.litedb"
 try {
  Copy-Item -LiteralPath "$cache\dandanplay.litedb" -Destination $copy
- if(Test-Path "$cache\dandanplay-log.litedb"){Copy-Item "$cache\dandanplay-log.litedb" "$PSScriptRoot\work\snapshot-log.litedb"}
+ if(Test-Path -LiteralPath "$cache\dandanplay-log.litedb"){Copy-Item -LiteralPath "$cache\dandanplay-log.litedb" "$PSScriptRoot\work\snapshot-log.litedb"}
  $db=[LiteDB.LiteDatabase]::new("Filename=$copy")
  $post=@{}
  foreach($x in $db.GetCollection('matches').FindAll()){
@@ -77,7 +78,9 @@ try {
    if($ms -gt $lastSeen[$a]){$lastSeen[$a]=$ms}
   }
  }
+ $totalFiles=0
  $list=foreach($x in $db.GetCollection('libraryfiles').FindAll()){
+  $totalFiles++
   $p=$x['Path'].AsString
   $allowed=$false
   foreach($root in $roots){if($root -and $p -and $p.StartsWith($root.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){$allowed=$true;break}}
@@ -95,6 +98,11 @@ try {
   [pscustomobject]@{id=$x['FileId'].AsGuid.ToString();path=$p;aid=if($a -gt 0){"$a"}else{"folder-"+[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetDirectoryName($p).ToLowerInvariant()))).Replace('-','')};eid=$e;air=[int]$premiere[$a];special=($regular["$e"] -eq $false);seenAt=$seen["$e"];seriesAt=$lastSeen[$a];watched=$watched[$a];episodeTotal=$series[$a].total;aliases=$series[$a].aliases;anilist=$series[$a].anilist;title=if($title){$title}else{Split-Path (Split-Path $p) -Leaf};ep=if($ep){$ep}else{$name};name=$name;size=$x['Size'].AsInt64;pic=$pic;last=$last.ToUniversalTime().Ticks/10000000;played=([DateTimeOffset]$last.ToUniversalTime()).ToUnixTimeMilliseconds();duration=$x['Duration'].AsInt32;added=$x['IncludeTime'].AsDateTime.Ticks/10000000;pos=$pos[$p];rel=$rel[$name]}
  }
  if(!$list){$list=@()}
+ if($CheckLibrary){
+  $matched=@($list | Where-Object {$_.eid -gt 0}).Count
+  "$totalFiles,$(@($list).Count),$matched"
+  return
+ }
  [IO.File]::WriteAllText("$PSScriptRoot/work/library.tmp",(ConvertTo-Json -InputObject @($list) -Depth 6 -Compress),[Text.UTF8Encoding]::new($false))
  Move-Item work/library.tmp work/library.json -Force
  $list.Count
