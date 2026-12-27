@@ -94,7 +94,7 @@ internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor,p
         }
     }
     fun open(surface:Surface,ready:()->Unit,ended:()->Unit,failed:()->Unit,room:Boolean=false,buffer:(Boolean)->Unit={}){
-        if(room)player.volume=0
+        if(room){player.setAudioDigitalOutputEnabled(false);player.volume=0}
         val out=player.vlcVout
         reroute(surface)
         player.setEventListener{event->

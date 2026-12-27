@@ -57,8 +57,10 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
     internal fun wakeWriter(){if(outgoing.isEmpty())outgoing.offer("")}
     private val incoming=ArrayBlockingQueue<String>(128)
     // Timeline packets are full snapshots. A suspended stage has no consumer.
-    private val latestState=java.util.concurrent.atomic.AtomicReference<String?>()
-    fun nextControl():String?=incoming.poll() ?: latestState.getAndSet(null)
+    internal data class Control(val message:String,val arrival:Long)
+    private val latestState=java.util.concurrent.atomic.AtomicReference<Control?>()
+    internal fun pollControl():Control?=incoming.poll()?.let{Control(it,elapsedRealtime())} ?: latestState.getAndSet(null)
+    fun nextControl():String?=pollControl()?.message
     @Volatile var connected=false
     @Volatile var closed=false
     @Volatile var failure=""
@@ -497,7 +499,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                     '?'->send("!"+s.drop(1))
                     '!'->latency=((elapsedRealtime()-s.drop(1).toLong())/2).coerceIn(0,500)
                     else->if(s.length<100){
-                        if(s.substringAfter(':').startsWith(if(host)"R " else "T "))latestState.set(s)
+                        if(s.substringAfter(':').startsWith(if(host)"R " else "T "))latestState.set(Control(s,lastPacket))
                         else if(!incoming.offer(s))break
                     }
                 }

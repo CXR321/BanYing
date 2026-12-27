@@ -21,7 +21,7 @@ async function writeHistory(){
  const all=history.pending(), queue={}
  for(const x of lib){
   const r=all[x.id]
-  if(!r||x.plain||!x.eid||r.at<(cfg.writebackSince||0)||r.at<=x.played||r.sec<30)continue
+  if(!r||x.plain||r.at<(cfg.writebackSince||0)||r.at<=x.played||r.sec<30)continue
   if(x.pos>=.9&&r.sec/r.total<.9||x.duration>0&&Math.abs(x.duration-r.total)>Math.max(5,x.duration*.02))continue
   queue[x.id]=r
  }
@@ -47,6 +47,14 @@ async function writeHistory(){
  }catch{
  dbStatus='进度待同步，等待弹弹play 空闲';retryAfter=Date.now()+120000
  }finally{writing=false}
+}
+let decorationTimer
+function decorate(){
+ clearTimeout(decorationTimer)
+ require('./series.cjs').decorate(lib,cfg.metadata,()=>{
+  clearTimeout(decorationTimer)
+  decorationTimer=setTimeout(()=>{decorate();info='片库更新 '+Date.now()},500)
+ })
 }
 async function refresh(){
  if(loading||writing)return
@@ -74,6 +82,7 @@ async function refresh(){
  if(a?.length===1)lookup.set(m[2],a[0].file)
  }}
  lib=(await folders.collect(cfg.libraries||cfg.library,index)).map(x=>({...x,uploadReceipt:receipts.get(x.eid),src:x.plain?[]:sources(x,lookup)}))
+ decorate()
  const matched=lib.filter(x=>!x.plain&&x.eid>0).length
  libraryStatus=metadataError?'无法读取弹弹play 数据库，请检查安装目录、Cache 和访问权限。当前仅显示共享文件。'
   :!lib.length?'共享目录里没有可读取的视频，请在电脑端选择实际存放视频的文件夹。'
@@ -136,7 +145,7 @@ async function pump(){
  }catch(e){if(j.cancel)throw e;console.warn('Subtitle download skipped')}
  if(!local.includes(name))throw Error('未找到目标文件')
  }
- if(x.plain){j.note='原片已就绪';return}
+ if(x.plain||!x.eid){j.note='原片已就绪';return}
  j.note='同步弹幕'
  try{
  if(j.mode==='refresh'||!x.src.length)await refresh()
@@ -168,7 +177,7 @@ const server=http.createServer(async(req,res)=>{
  if(req.headers['x-shelf']!==token)return res.writeHead(403).end()
  if(p==='/state'&&u.searchParams.has('cast'))return res.end(JSON.stringify(require('./cast.cjs')(u.searchParams)))
  if(/^\/img\/[a-f0-9]{32,40}$/i.test(p)){
- const k=p.slice(5),f=k.length===40?path.join(cache,'Image',k):path.join(cache,'LibraryImage',k+'.jpg')
+ const k=p.slice(5),f=lib.some(x=>x.original&&x.pic===k)&&fs.existsSync('work/'+k+'.jpg')?'work/'+k+'.jpg':k.length===40?path.join(cache,'Image',k):path.join(cache,'LibraryImage',k+'.jpg')
  res.setHeader('Content-Type','image/jpeg');return res.end(fs.readFileSync(f))
  }
  res.setHeader('Content-Type','application/json')
@@ -187,7 +196,7 @@ const server=http.createServer(async(req,res)=>{
  if(p==='/danmaku'){
  const id=u.searchParams.get('id')
  if(!/^[a-f0-9]{8}$/.test(id))throw Error()
- if(lib.some(x=>x.plain&&x.id.startsWith(id)))return res.end('{}')
+ if(lib.some(x=>(x.plain||!x.eid)&&x.id.startsWith(id)))return res.end('{}')
  if(!lib.some(x=>x.id.startsWith(id)))await refresh()
  const matches=lib.filter(x=>x.id.startsWith(id))
  const dm=matches.length===1&&await comments(matches[0],u.searchParams.get('force')==='1')

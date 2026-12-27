@@ -141,7 +141,7 @@ try{
   [void]$recent.Upsert($old)
   if(!$library.Update($x)){throw 'Library update failed'}
   # Update only a unique matching local series and regular episode, never infer progress from an episode number.
-  if($r.sec/$r.total -ge .90 -and $x['AnimeId'].AsInt32 -gt 0){
+  if($r.sec/$r.total -ge .90 -and $x['EpisodeId'].AsInt64 -gt 0 -and $x['AnimeId'].AsInt32 -gt 0){
    $aid=$x['AnimeId'].AsInt32
    $eid=$x['EpisodeId'].AsInt64
    $series=$db.GetCollection('bangumihistories')

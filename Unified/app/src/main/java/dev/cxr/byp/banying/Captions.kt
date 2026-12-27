@@ -71,10 +71,16 @@ private fun localFiles(ctx:Context,video:Uri,name:String):List<Choice>{
 }
 private fun score(stem:String,name:String):Int{
     val sub=name.substringBeforeLast('.')
-    return when{
+    val rank=when{
         stem.equals(sub,true)->100
         sub.startsWith("$stem.",true)->80
         part(stem).isNotEmpty()&&part(stem)==part(sub)->50
+        else->0
+    }
+    if(rank==0)return 0
+    return rank+when(sub.substringAfterLast('.').lowercase()){
+        "chs","zh-cn","zh-hans","简中","简体"->5
+        "cht","zh-tw","zh-hant","繁中","繁体"->3
         else->0
     }
 }
@@ -96,11 +102,15 @@ private fun selected(ctx:Context,uri:Uri,pick:String):JSONObject{
     if(name.endsWith(".mkv",true))runCatching{LocalMkv.add(ctx,uri,pick,result)}.onFailure{Log.w("BanSub","MKV subtitles",it)}
     return result
 }
-private fun decodeText(raw:ByteArray):String{
+private fun decodeText(raw:ByteArray,name:String=""):String{
         val utf=String(raw,Charsets.UTF_8)
         return when{
             raw.size>=2 && (raw[0].toInt()==-1&&raw[1].toInt()==-2||raw[0].toInt()==-2&&raw[1].toInt()==-1)->String(raw,Charsets.UTF_16)
-            '\uFFFD' in utf->String(raw,Charset.forName("GB18030"))
+            '\uFFFD' in utf->String(raw,Charset.forName(when(name.substringBeforeLast('.').substringAfterLast('.').lowercase()){
+                "cht","zh-tw","zh-hant","繁中","繁体"->"Big5"
+                "ja","jp","jpn"->"Shift_JIS"
+                else->"GB18030"
+            }))
             else->utf
         }.removePrefix("\uFEFF")
 }
@@ -224,7 +234,7 @@ class CaptionTrack(name:String,encoded:String){
         require(encoded.length<=MAX*2)
         val raw=Base64.decode(encoded,Base64.DEFAULT)
         require(raw.size in 1..MAX)
-        val text=decodeText(raw)
+        val text=decodeText(raw,name)
         require(text.lineSequence().take(40001).count()<=40000)
         val bytes=text.toByteArray()
         val parser:androidx.media3.extractor.text.SubtitleParser=when(name.substringAfterLast('.').lowercase()){

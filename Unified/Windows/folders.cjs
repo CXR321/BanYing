@@ -70,7 +70,7 @@ async function collectOne(root,library){
  if(!st?.size)continue
  const id=fileId(p),name=path.parse(p).name
  const x=found.get(key(p))||{id,path:p,aid:id,eid:0,name,title:name,ep:'电脑视频',pic:'',duration:0,pos:0,last:0,played:0,added:st.mtimeMs/1000+62135596800,plain:true,rel:[]}
- all.push({...x,size:st.size,folder:path.relative(root,folder).split(path.sep).join('/'),filename:item.name})
+ all.push({...x,downloaded:st.birthtimeMs||st.mtimeMs,size:st.size,folder:path.relative(root,folder).split(path.sep).join('/'),filename:item.name})
  seen.add(key(p))
  }
  }
@@ -107,7 +107,7 @@ function tracks(roots,x){
  }
  // A movie with one adjacent track often has a translated subtitle name.
  if(out.length===1&&!out[0].score&&fs.readdirSync(dir,{withFileTypes:true}).filter(e=>e.isFile()&&formats.test(e.name)).length===1)out[0].score=1
- return out.sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'zh',{numeric:true}))
+ return out.filter(t=>t.score||!episode(movie)||!episode(t.name.replace(subExt,""))||episode(movie)===episode(t.name.replace(subExt,""))).sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'zh',{numeric:true}))
 }
 function subtitles(roots,x,pick){
  const all=tracks(roots,x)

@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 using Microsoft.Win32;
 using System.Collections.Generic;
 [assembly:AssemblyTitle("番映互联")]
-[assembly:AssemblyVersion("3.8.21.0")]
+[assembly:AssemblyVersion("3.8.22.0")]
 class Wizard:Form {
  static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BanYingConnect");
  static string work=Path.Combine(root,"work"), installed=Path.Combine(root,"BanYing.exe"), exe=Application.ExecutablePath;
@@ -179,6 +179,7 @@ class Wizard:Form {
    Application.Run(new Wizard());
   }catch(Exception e){if(args.Length==0)MessageBox.Show(e.Message,"番映互联");}
  }
+ CheckBox metadata=new CheckBox();
  TextBox player=new TextBox(),ip=new TextBox();
  ListBox roots=new ListBox();
  Label status=new Label();Button apply=new Button(),check=new Button();CheckBox auto=new CheckBox(),sync=new CheckBox();
@@ -201,7 +202,7 @@ class Wizard:Form {
  Wizard(){
   Text="番映互联   ·   Windows x64";Font=new Font("Microsoft YaHei UI",10);BackColor=Color.White;
   StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
-  ClientSize=new Size(584,566);
+  ClientSize=new Size(584,600);
   Add(new Label(),"把电脑片库带进番映",24,21,535,42).Font=new Font(Font.FontFamily,18,FontStyle.Bold);
   Add(prompt,"",26,73,535,30);
   Folder("弹弹play 目录（检查或连接时自动启动，留空仅共享文件）",player,112);
@@ -216,20 +217,22 @@ class Wizard:Form {
   Add(check,"检查片库",402,346,154,36).Click+=async(s,e)=>await Install(true);
   Add(auto,"登录 Windows 后自动启动",26,385,500,28).Checked=true;
   Add(sync,"同步新观看记录（后台重启可中断下载和做种，需远程访问）",26,415,538,28);
-  Add(status,"只为当前用户安装。未勾选同步时只读访问弹弹play。",26,448,535,42);
-  Add(apply,"安装并连接",355,496,200,46).Click+=async(s,e)=>await Install();
+  Add(metadata,"自动查找剧名和封面（向 Bangumi 发送提取的剧名）",26,445,538,28);
+  Add(status,"只为当前用户安装。未勾选同步时只读访问弹弹play。",26,479,535,42);
+  Add(apply,"安装并连接",355,527,200,46).Click+=async(s,e)=>await Install();
   apply.BackColor=Color.FromArgb(255,191,206);apply.FlatStyle=FlatStyle.Flat;
   FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};
   try{
    var peer=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(work,"peer.json")));
    paired=System.Text.RegularExpressions.Regex.IsMatch((string)peer["key"],"^[a-f0-9]{64}$")&&Convert.FromBase64String((string)peer["cert"]).Length>0;
   }catch{}
-  Add(replace,"重新配对（更换或重置头显）",26,503,303,32).Visible=paired;
+  Add(replace,"重新配对（更换或重置头显）",26,534,303,32).Visible=paired;
   replace.CheckedChanged+=(s,e)=>Mode();
   auto.Checked=Registry.GetValue(@"HKEY_CURRENT_USER\"+runKey,"BanYingConnect",null)!=null||!paired;
   Mode();
   try{
    var cfg=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(work,"config.json")));
+   metadata.Checked=cfg.ContainsKey("metadata")&&(bool)cfg["metadata"];
    sync.Checked=cfg.ContainsKey("writeback")&&(bool)cfg["writeback"];
    player.Text=(string)cfg["player"];if(cfg.ContainsKey("libraries")){foreach(var path in (System.Collections.IEnumerable)cfg["libraries"])AddRoot((string)path);}else AddRoot((string)cfg["library"]);
   }catch{}
@@ -273,7 +276,7 @@ class Wizard:Form {
    bool reuse=paired&&!replace.Checked;
    System.Net.IPAddress parsed;
    if(!checkOnly&&address!=""&&(!System.Net.IPAddress.TryParse(address,out parsed)||parsed.ToString()!=address||parsed.GetAddressBytes()[0]==0||parsed.GetAddressBytes()[0]>=224||System.Net.IPAddress.IsLoopback(parsed)))throw new Exception("请填写有效的头显 IPv4 地址。");
-   var cfg=json.Serialize(new{player=dir==""?"":Path.GetFullPath(dir),library=paths[0],libraries=paths.ToArray(),writeback=sync.Checked && dir!="",idleRestart=sync.Checked,writebackSince=(long)(DateTime.UtcNow-new DateTime(1970,1,1)).TotalMilliseconds});
+   var cfg=json.Serialize(new{metadata=metadata.Checked,player=dir==""?"":Path.GetFullPath(dir),library=paths[0],libraries=paths.ToArray(),writeback=sync.Checked && dir!="",idleRestart=sync.Checked,writebackSince=(long)(DateTime.UtcNow-new DateTime(1970,1,1)).TotalMilliseconds});
    busy=true;Enabled=false;apply.Enabled=false;check.Enabled=false;status.Text="正在准备运行环境…";
    if(dir!=""){
     status.Text="正在启动或连接弹弹play，等待片库就绪…";
@@ -312,7 +315,7 @@ class Wizard:Form {
     if(auto.Checked)k.SetValue("BanYingConnect",Quote(installed)+" /run");else k.DeleteValue("BanYingConnect",false);
    }
    using(var k=Registry.CurrentUser.CreateSubKey(appKey)){
-    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.8.21");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
+    k.SetValue("DisplayName","番映互联");k.SetValue("DisplayVersion","3.8.22");k.SetValue("UninstallString",Quote(installed)+" /remove");k.SetValue("ModifyPath",Quote(installed));
    }
    await Task.Run(()=>Start());
    restart=false;status.Text="已保存配对，正在检查头显和片库…";
