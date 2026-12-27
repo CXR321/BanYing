@@ -7,9 +7,11 @@ module.exports=function cast(params){
  const query={
   search:'Page(perPage:8){media(type:ANIME,search:'+JSON.stringify(value)+',isAdult:false){'+fields+'}}',
   cast:'Media(id:'+value+',type:ANIME){'+fields+' characters(page:'+page+',perPage:30,sort:[ROLE,RELEVANCE]){pageInfo{hasNextPage} edges{node{name{native full}} voiceActors(language:JAPANESE){id name{native full}}}}}',
+  crew:'Media(id:'+value+',type:ANIME){'+fields+' staff(page:'+page+',perPage:50,sort:RELEVANCE){pageInfo{hasNextPage} edges{role node{id name{native full}}}}}',
+  works:'Staff(id:'+value+'){staffMedia(type:ANIME,page:'+page+',perPage:50,sort:START_DATE_DESC){pageInfo{hasNextPage} edges{staffRole node{'+fields+' type isAdult}}}}',
   staff:'Staff(id:'+value+'){characterMedia(page:'+page+',perPage:40,sort:START_DATE_DESC){pageInfo{hasNextPage} edges{characters{name{native full}} node{'+fields+' type isAdult}}}}'
  }[kind]
- if(typeof query!=='string')return {error:'invalid'}
+ if(typeof query!=='string'||!['search','cast','staff','crew','works'].includes(kind))return {error:'invalid'}
  const old=jobs.get(query)
  if(old&&old.expires>Date.now())return old.result
  if([...jobs.values()].filter(x=>x.result.pending).length>=4)return {error:'busy'}

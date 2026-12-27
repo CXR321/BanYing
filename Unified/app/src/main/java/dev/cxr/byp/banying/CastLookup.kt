@@ -15,6 +15,8 @@ internal object CastLookup {
         val q=when(kind){
             "search"->"Page(perPage:8){media(type:ANIME,search:"+JSONObject.quote(value)+",isAdult:false){$fields}}"
             "cast"->"Media(id:${value.toInt()},type:ANIME){$fields characters(page:$page,perPage:30,sort:[ROLE,RELEVANCE]){pageInfo{hasNextPage} edges{node{name{native full}} voiceActors(language:JAPANESE){id name{native full}}}}}"
+            "crew"->"Media(id:${value.toInt()},type:ANIME){$fields staff(page:$page,perPage:50,sort:RELEVANCE){pageInfo{hasNextPage} edges{role node{id name{native full}}}}}"
+            "works"->"Staff(id:${value.toInt()}){staffMedia(type:ANIME,page:$page,perPage:50,sort:START_DATE_DESC){pageInfo{hasNextPage} edges{staffRole node{$fields type isAdult}}}}"
             "staff"->"Staff(id:${value.toInt()}){characterMedia(page:$page,perPage:40,sort:START_DATE_DESC){pageInfo{hasNextPage} edges{characters{name{native full}} node{$fields type isAdult}}}}"
             else->error("cast")
         }
@@ -42,7 +44,9 @@ internal object CastLookup {
                 c.setRequestProperty("Content-Type","application/json")
                 c.outputStream.use{it.write(JSONObject().put("query","{$q}").toString().toByteArray())}
                 if(c.responseCode==429)error("rate")
-                JSONObject(c.inputStream.bufferedReader().use{it.readText()}).getJSONObject("data")
+                JSONObject(c.inputStream.bufferedReader().use{it.readText()}).getJSONObject("data").also{
+                    require(it.optJSONObject(when(kind){"search"->"Page";"works","staff"->"Staff";else->"Media"})!=null)
+                }
             }finally{c.disconnect()}
         }.getOrElse{
             return saved?:JSONObject().put("error",when{
