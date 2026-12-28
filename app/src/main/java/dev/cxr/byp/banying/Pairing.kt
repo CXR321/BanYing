@@ -44,7 +44,7 @@ class Pairing(private val host:Activity,private val message:(String,String)->Uni
                     if(id!=epoch)return@thread
                     listener=server
                     server.soTimeout=180000
-                    val ips=NetworkInterface.getNetworkInterfaces().toList().filter{it.isUp}.flatMap{it.inetAddresses.toList()}.filterIsInstance<Inet4Address>().filter{it.isSiteLocalAddress}.map{it.hostAddress}
+                    val ips=NetworkInterface.getNetworkInterfaces().toList().filter{it.isUp}.flatMap{it.inetAddresses.toList()}.filterIsInstance<Inet4Address>().filterNot{it.isLoopbackAddress || it.isAnyLocalAddress || it.isMulticastAddress}.sortedByDescending{it.isSiteLocalAddress}.map{it.hostAddress}
                     emit(id,"ready",ips.joinToString(" / "))
                     val socket=server.accept() as SSLSocket
                     active=socket

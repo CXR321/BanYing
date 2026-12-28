@@ -24,16 +24,41 @@ internal fun highTen(bytes:ByteArray,count:Int):Boolean {
     return false
 }
 
-internal suspend fun needsSoftware(context:Context,uri:Uri):Boolean=withContext(Dispatchers.IO){
+internal enum class Decoder { SYSTEM, VLC, HI10 }
+internal fun decoder(bytes:ByteArray,count:Int):Decoder{
+    if(highTen(bytes,count))return Decoder.HI10
+    if(count<12)return Decoder.SYSTEM
+    // Let libVLC decode surround audio while retaining hardware video decoding.
+    val header=String(bytes,0,count,Charsets.ISO_8859_1)
+    val surround=when{
+        header.startsWith("\u001aE\u00df\u00a3")->listOf("A_EAC3","A_AC3","A_DTS","A_TRUEHD","A_MLP").any{header.contains(it)}
+        header.startsWith("ftyp",4)->listOf("ec-3","ac-3","dtsc","dtsh","mlpa").any{header.contains(it)}
+        else->false
+    }
+    return if(surround)Decoder.VLC else Decoder.SYSTEM
+}
+internal data class Sound(val label:String,val active:Boolean,val choose:()->Boolean)
+internal fun audioName(language:String?,codec:String?):String{
+    val lang=when(language?.lowercase()){
+        "ja","jpn"->"日语"
+        "en","eng"->"英语"
+        "zh","zho","chi"->"中文"
+        "und",null->"未标注"
+        else->language
+    }
+    return listOfNotNull(lang,codec?.removePrefix("audio/")?.uppercase()).joinToString(" · ")
+}
+
+internal suspend fun probeDecoder(context:Context,uri:Uri):Decoder=withContext(Dispatchers.IO){
     runCatching {
         context.contentResolver.openFileDescriptor(uri,"r")?.use{
             val bytes=ByteArray(65536)
-            highTen(bytes,android.system.Os.pread(it.fileDescriptor,bytes,0,bytes.size,0L))
-        }?:false
-    }.getOrDefault(false)
+            decoder(bytes,android.system.Os.pread(it.fileDescriptor,bytes,0,bytes.size,0L))
+        }?:Decoder.SYSTEM
+    }.getOrDefault(Decoder.SYSTEM)
 }
 
-internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor){
+internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor,private val hardware:Boolean=false){
     private val engine=LibVLC(ctx.applicationContext,arrayListOf(
         "--no-video-title-show","--no-osd","--avcodec-threads=4","--file-caching=1200","--no-avcodec-corrupted","--no-drop-late-frames",
         "--avcodec-skip-frame=0","--avcodec-skip-idct=0","--no-skip-frames"
@@ -69,7 +94,7 @@ internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor){
         }
     }
     fun open(surface:Surface,ready:()->Unit,ended:()->Unit,failed:()->Unit,room:Boolean=false,buffer:(Boolean)->Unit={}){
-        if(room)player.volume=0
+        if(room){player.setAudioDigitalOutputEnabled(false);player.volume=0}
         val out=player.vlcVout
         reroute(surface)
         player.setEventListener{event->
@@ -95,11 +120,19 @@ internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor){
         }
         val media=Media(engine,file.fileDescriptor)
         try{
-            media.setHWDecoderEnabled(false,false)
+            media.setHWDecoderEnabled(hardware,false)
+            media.addOption(":no-spu")
             media.addOption(":no-video-title-show")
             player.media=media
         }finally{media.release()}
         start()
+    }
+    fun sounds():List<Sound>{
+        val selected=player.audioTrack
+        return player.audioTracks.orEmpty().filter{it.id>=0}.map{t->
+            val name=t.name.orEmpty().replace("Japanese","日语").replace("English","英语").replace("Chinese","中文")
+            Sound(name,t.id==selected){!released && player.setAudioTrack(t.id)}
+        }
     }
     fun start(){if(!playing){player.play();playing=true}}
     fun pause(){if(playing){player.pause();playing=false}}
@@ -118,7 +151,15 @@ internal class CinemaPlayer {
     private lateinit var surface:Surface
     private lateinit var ctx:Context
     private lateinit var source:Uri
-    private var useSoft=false
+    private var mode=Decoder.SYSTEM
+    private val useSoft get()=mode!=Decoder.SYSTEM
+    fun sounds():List<Sound> = soft?.sounds()?:run {
+        val selected=system.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO)
+        system.trackInfo.mapIndexedNotNull{i,t->
+            if(t.trackType!=MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO)null else
+                Sound(audioName(t.language,t.format?.getString("mime")),selected==i){system.selectTrack(i);true}
+        }
+    }
     private var prepared:((CinemaPlayer)->Unit)?=null
     private var ended:((CinemaPlayer)->Unit)?=null
     private var error:((CinemaPlayer,Int,Int)->Boolean)?=null
@@ -149,7 +190,7 @@ internal class CinemaPlayer {
     fun setSurface(value:Surface?){surface=checkNotNull(value)}
     suspend fun setDataSource(context:Context,uri:Uri){
         ctx=context;source=uri
-        useSoft=needsSoftware(context,uri)
+        mode=probeDecoder(context,uri)
         if(!useSoft){system.setSurface(surface);system.setDataSource(context,uri)}
     }
     fun setOnPreparedListener(f:(CinemaPlayer)->Unit){prepared=f}
@@ -160,7 +201,7 @@ internal class CinemaPlayer {
     private fun software(){
         try{
             val fd=checkNotNull(ctx.contentResolver.openFileDescriptor(source,"r"))
-            val p=try{SoftwareVideo(ctx,fd)}catch(t:Throwable){fd.close();throw t}
+            val p=try{SoftwareVideo(ctx,fd,mode==Decoder.VLC)}catch(t:Throwable){fd.close();throw t}
             soft=p
             p.open(surface,{prepared?.invoke(this)},{ended?.invoke(this)},{error?.invoke(this,-1,-2)})
         }catch(t:Throwable){Log.e("BanVideo","software open",t);error?.invoke(this,-1,-3)}

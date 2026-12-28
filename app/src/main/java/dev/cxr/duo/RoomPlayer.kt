@@ -6,8 +6,8 @@ import android.os.*
 import android.view.Surface
 import com.pico.spatial.core.ecs.Entity
 import dev.cxr.arc.SoftwareVideo
-import dev.cxr.arc.needsSoftware
-import dev.cxr.arc.highTen
+import dev.cxr.arc.probeDecoder
+import dev.cxr.arc.decoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -43,14 +43,14 @@ internal class RoomPlayer(private val context:Context):Playback{
     fun reroute(surface:Surface){soft?.reroute(surface) ?: normal.reroute(surface)}
     suspend fun open(surface:Surface,uri:Uri?,movie:RemoteMovie?,prepared:(Int,Int)->Unit,
         buffer:(Boolean)->Unit,ended:()->Unit,failed:(Exception)->Unit){
-        val useSoftware=if(movie==null)needsSoftware(context,requireNotNull(uri))
+        val useSoftware=if(movie==null)probeDecoder(context,requireNotNull(uri))
         else withContext(Dispatchers.IO){
             val bytes=ByteArray(65536)
-            highTen(bytes,movie.readAt(0,bytes,0,bytes.size))
+            decoder(bytes,movie.readAt(0,bytes,0,bytes.size))
         }
-        if(!useSoftware){normal.open(surface,uri,movie,prepared,buffer,ended,failed);return}
+        if(useSoftware==dev.cxr.arc.Decoder.SYSTEM){normal.open(surface,uri,movie,prepared,buffer,ended,failed);return}
         val fd=movie?.descriptor(context)?:checkNotNull(context.contentResolver.openFileDescriptor(requireNotNull(uri),"r"))
-        val p=try{SoftwareVideo(context,fd)}catch(t:Throwable){fd.close();throw t}
+        val p=try{SoftwareVideo(context,fd,useSoftware==dev.cxr.arc.Decoder.VLC)}catch(t:Throwable){fd.close();throw t}
         soft=p
         p.open(surface,{
             p.pause()
@@ -58,6 +58,7 @@ internal class RoomPlayer(private val context:Context):Playback{
             buffer(false)
         },ended,{failed(java.io.IOException("Software playback failed"))},true,buffer)
     }
+    fun sounds()=soft?.sounds()?:normal.sounds()
     fun reset(){soft?.close();soft=null;normal.reset()}
     fun release(){soft?.close();soft=null;normal.release()}
 }

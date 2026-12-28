@@ -58,9 +58,12 @@ internal class StyledAss(bytes:ByteArray){
     // Merge overlapping glyphs once per changed ASS frame in overlay coordinates.
     private val masks=ArrayList<android.graphics.Rect>()
     private var used=0
+    private var bottomTop=1080
     private fun rebuildMasks(){
-        used=0
+        used=0;bottomTop=1080
         frame?.images?.forEach { im->
+            if(im.y+im.h/2>=810 && im.w>0 && im.h>0 && im.bitmap!=null && (im.color and 255)!=255)
+                bottomTop=minOf(bottomTop,im.y)
             if(im.y>=260 || im.y+im.h<=0 || im.w<=0 || im.h<=0 || im.bitmap==null || (im.color and 255)==255)return@forEach
             val l=im.x-14;val t=im.y-8;val r=im.x+im.w+14;val b=im.y+im.h+8
             for(i in 0 until used){
@@ -87,12 +90,13 @@ internal class StyledAss(bytes:ByteArray){
         return occupiesTop()
     }
     private fun occupiesTop()=used>0
-    fun draw(canvas:Canvas,ms:Int){
+    fun draw(canvas:Canvas,ms:Int,below:Boolean=false){
         prepare(ms)
         frame?.images?.forEach{image->
             val mask=image.bitmap?:return@forEach
             paint.color=((255-(image.color and 255)) shl 24) or (image.color ushr 8)
-            canvas.drawBitmap(mask,image.x.toFloat(),image.y.toFloat(),paint)
+            val offset=if(below && image.y+image.h/2>=810)(1092f-bottomTop).coerceAtMost(270f) else 0f
+            canvas.drawBitmap(mask,image.x.toFloat(),image.y+offset,paint)
         }
     }
     fun close(){discard(frame,null);frame=null;renderer.release();track.release();ass.release()}

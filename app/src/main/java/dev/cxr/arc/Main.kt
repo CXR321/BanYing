@@ -85,17 +85,8 @@ fun Cinema() {
         onDispose{host.sideLibrary=null;host.runOnUiThread{side.dispose()}}
     }
     val sideWidth=LocalPhysicalLengthConverter.current.dpToLength(1000.dp,LengthUnit.Meters)
-    LaunchedEffect(sideOpen,sideEntity,sideWidth){
-        val panel=sideEntity ?: return@LaunchedEffect
-        fun place(){
-            val tr=checkNotNull(panel.components[TransformComponent::class.java])
-            tr.setPosition(Vector3(-1.68f,0f,-.71f))
-            tr.setQuaternion(Quat(0f,.5525f,0f,.83355f))
-            tr.setScaleVector(Vector3(1.40f/sideWidth))
-        }
-        place()
-        panel.enabled=sideOpen
-        if(sideOpen){side.resume();delay(350);place()} else side.pause()
+    LaunchedEffect(sideOpen,sideEntity){
+        if(sideEntity!=null){if(sideOpen)side.resume() else side.pause()}
     }
     val panelWidth=LocalPhysicalLengthConverter.current.dpToLength(900.dp,LengthUnit.Meters)
     val oldZoom=listOf(82,100,125)[prefs.getInt("size",1).coerceIn(0,2)]
@@ -166,17 +157,18 @@ fun Cinema() {
         dmKey=commentKey(name)
         if(dmKey==null && name.contains(" 弹幕"))dmLabel="弹幕已压入视频"
     }
-    LaunchedEffect(generation,current,dmKey,dmRefresh,dmAuto){
+    LaunchedEffect(generation,current,dmKey,dmRefresh,dmAuto,ready){
+        if(!ready)return@LaunchedEffect
         val key=dmKey?:return@LaunchedEffect
         val manual=dmRefresh>0 && dmRefresh!=consumedRefresh
         val cr=host.contentResolver
-        timeline=withContext(Dispatchers.IO){readComments(cr,key)}
+        timeline=withContext(Dispatchers.IO){readComments(cr,key,duration)}
         if(manual||dmAuto){
             if(manual){consumedRefresh=dmRefresh;dmLabel="正在更新…"}
-            val result=withContext(Dispatchers.IO){syncComments(cr,key,manual)}
-            if(result>0||timeline==null)timeline=withContext(Dispatchers.IO){readComments(cr,key)}?:timeline
+            val result=withContext(Dispatchers.IO){syncComments(cr,key,true)}
+            if(result>0||timeline==null)timeline=withContext(Dispatchers.IO){readComments(cr,key,duration)}?:timeline
             dmLabel=when{
-                result>0->"精简显示 · ${timeline?.count?:0} 条"
+                result>0->(if(timeline?.simplified==true)"精简显示" else "已更新")+" · ${timeline?.count?:0} 条"
                 result==-3->"弹弹play 拒绝请求 (403)"+if(timeline!=null)" · 使用缓存" else ""
                 result==-4->"弹弹play 服务不可用"+if(timeline!=null)" · 使用缓存" else ""
                 result==-2->if(timeline!=null)"使用缓存" else ""
@@ -187,8 +179,9 @@ fun Cinema() {
         }
     }
     LaunchedEffect(generation,current){side.captions.bind(episodes[current].uri)}
+    val below=side.captions.below && side.captions.visible && side.captions.track!=null
     val subtitle=side.captions.track.takeIf{side.captions.visible}
-    LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,ready,generation,current){
+    LaunchedEffect(dmBuffer,dmOn,timeline,subtitle,below,aspect,ready,generation,current){
         val layer=dmEntity?:return@LaunchedEffect
         layer.enabled=false
         val surface=dmBuffer?.acquireSurface()?:return@LaunchedEffect
@@ -202,7 +195,7 @@ fun Cinema() {
                 val ms=clock.position(mp.currentPosition,playing,speed)
                 if(last!=ms && (last<0 || track!=null || subtitle?.event(ms)!=subtitle?.event(last))){
                     withContext(Dispatchers.Default){
-                        track.renderFrame(surface,ms,subtitle)
+                        track.renderFrame(surface,ms,subtitle,aspect,below)
                     }
                     if(last<0)layer.enabled=true
                     last=ms
@@ -245,6 +238,23 @@ fun Cinema() {
     var centering by remember { mutableStateOf<Job?>(null) }
     var hallAnchor by remember { mutableStateOf<Entity?>(null) }
     var offset by remember { mutableFloatStateOf(1f) }
+    var headPitch by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(sideOpen,sideEntity,sideWidth,base,offset){
+        val panel=sideEntity ?: return@LaunchedEffect
+        if(!sideOpen || base==null){panel.enabled=false;return@LaunchedEffect}
+        val tr=checkNotNull(panel.components[TransformComponent::class.java])
+        fun place(){
+            val facing=dev.cxr.arc.libraryRotation(headPitch,offset,tilt,shift.y)
+            tr.setPosition(dev.cxr.arc.libraryPosition(facing))
+            tr.setQuaternion(facing)
+            tr.setScaleVector(Vector3(1.40f/sideWidth))
+        }
+        place()
+        panel.enabled=true
+        // AttachmentPanel can update its transform once during initial layout.
+        launch{delay(350);place()}
+        snapshotFlow{tilt to shift.y}.collect{place()}
+    }
     fun rotateBy(degrees:Int){
         val q=base ?: return
         trim=degrees.coerceIn(-90,90)
@@ -266,6 +276,7 @@ fun Cinema() {
             }
             val tr=target.components[TransformComponent::class.java] ?: return@launch
             val q=level(pose.rotation)
+            headPitch=asin(q.rotateVector(Vector3(0f,0f,-1f)).y.coerceIn(-1f,1f))
             // Explicit alignment uses the optical axis. Automatic centering retains the cinema preset.
             offset=if(source=="manual")0f else 1f
             if(source=="manual")tilt=0
@@ -320,7 +331,7 @@ fun Cinema() {
         Log.i("ArcCinema","curve=$curve")
     }
     LaunchedEffect(visible,remote){ remote?.enabled=visible }
-    dev.cxr.arc.Projection(carrier,shift,transform,dmTransform,hit,remote,zoom,distance,aspect,actualCurve,panelWidth,empty,browsing,settings,screenDrag)
+    dev.cxr.arc.Projection(carrier,shift,transform,dmTransform,hit,remote,zoom,distance,aspect,actualCurve,panelWidth,empty,browsing,settings,screenDrag,below)
     LaunchedEffect(hall,distance,zoom){
         // Enlarge the 16 m backdrop with the screen, including its corners.
         hall?.room?.components?.get(TransformComponent::class.java)?.setScaleVector(Vector3(maxOf(1f,(distance+zoom*3f)/1350f)))
@@ -348,11 +359,16 @@ fun Cinema() {
         onDispose{host.videoOutput=null}
     }
     LaunchedEffect(playing){anime.playback(playing)}
+    val pan=remember(mp){dev.cxr.arc.PanMode(host)}
+    pan.follow(host,episodes[current].uri,anime,ready,playing,speed){mp.currentPosition}
     fun act(cmd:String){
         stamp++
         visible=true
         when(cmd){
+            "audioFailed" -> status="音轨暂不可用，请尝试其他音轨"
+            "audioChanged" -> status=""
             "anime" -> anime.toggle()
+            "pan" -> pan.cycle()
             "subToggle" -> side.captions.toggle()
             "subtitles" -> {sideOpen=true;settings=false;side.openCaptions()}
             "dm" -> {dmOn=!dmOn;Log.i("ArcCinema","comments enabled=$dmOn");prefs.edit().putBoolean("dm",dmOn).apply()}
@@ -657,7 +673,7 @@ fun Cinema() {
                 }
             }){i->
                 local?.getOrNull(i)?.let{ loadQueue(listOf(it),0) }
-            } else Deck(anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,dmKey!=null,dmOn,dmLabel,visible,playing,position,duration,status,
+            } else Deck({if(ready)mp.sounds() else emptyList()},pan.label,anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,dmKey!=null,dmOn,dmLabel,visible,playing,position,duration,status,
                 zoom,distance,tilt,curve,speed,settings,playlist,autoplay,environment,current,trim,episodes.map{it.title},::select,{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->

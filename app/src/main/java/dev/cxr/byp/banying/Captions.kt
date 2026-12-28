@@ -17,7 +17,8 @@ import java.nio.charset.Charset
 import java.util.UUID
 import dev.cxr.arc.videoName
 
-private const val MAX=2097152
+internal const val MAX_SUB_BYTES=8*1024*1024
+private const val MAX=MAX_SUB_BYTES
 private val ext=Regex("(?i)[.](ass|ssa|srt|vtt)$")
 private data class Choice(val id:String,val name:String,val uri:Uri?=null)
 private fun uid(s:String)=UUID.nameUUIDFromBytes(s.toByteArray()).toString()
@@ -70,10 +71,16 @@ private fun localFiles(ctx:Context,video:Uri,name:String):List<Choice>{
 }
 private fun score(stem:String,name:String):Int{
     val sub=name.substringBeforeLast('.')
-    return when{
+    val rank=when{
         stem.equals(sub,true)->100
         sub.startsWith("$stem.",true)->80
         part(stem).isNotEmpty()&&part(stem)==part(sub)->50
+        else->0
+    }
+    if(rank==0)return 0
+    return rank+when(sub.substringAfterLast('.').lowercase()){
+        "chs","zh-cn","zh-hans","简中","简体"->5
+        "cht","zh-tw","zh-hant","繁中","繁体"->3
         else->0
     }
 }
@@ -82,7 +89,7 @@ private fun selected(ctx:Context,uri:Uri,pick:String):JSONObject{
         return remote(ctx,uri.pathSegments[1],pick)
     val name=videoName(ctx.contentResolver,uri)
     val list=localFiles(ctx,uri,name)
-    val auto=list.firstOrNull()?.takeIf{score(name.substringBeforeLast('.'),it.name)>0}
+    val auto=list.firstOrNull()?.takeIf{score(name.substringBeforeLast('.'),it.name)>0 || (list.size==1 && part(name.substringBeforeLast('.')).isEmpty())}
     val chosen=if(pick=="auto")auto else list.find{it.id==pick}
     val result=JSONObject().put("auto",auto?.id.orEmpty()).put("files",JSONArray().apply{
         for(item in list)put(JSONObject().put("name",item.name).put("id",item.id))
@@ -95,11 +102,15 @@ private fun selected(ctx:Context,uri:Uri,pick:String):JSONObject{
     if(name.endsWith(".mkv",true))runCatching{LocalMkv.add(ctx,uri,pick,result)}.onFailure{Log.w("BanSub","MKV subtitles",it)}
     return result
 }
-private fun decodeText(raw:ByteArray):String{
+private fun decodeText(raw:ByteArray,name:String=""):String{
         val utf=String(raw,Charsets.UTF_8)
         return when{
             raw.size>=2 && (raw[0].toInt()==-1&&raw[1].toInt()==-2||raw[0].toInt()==-2&&raw[1].toInt()==-1)->String(raw,Charsets.UTF_16)
-            '\uFFFD' in utf->String(raw,Charset.forName("GB18030"))
+            '\uFFFD' in utf->String(raw,Charset.forName(when(name.substringBeforeLast('.').substringAfterLast('.').lowercase()){
+                "cht","zh-tw","zh-hant","繁中","繁体"->"Big5"
+                "ja","jp","jpn"->"Shift_JIS"
+                else->"GB18030"
+            }))
             else->utf
         }.removePrefix("\uFEFF")
 }
@@ -159,20 +170,26 @@ class Captions(private val ctx:Context){
         private set
     var visible by mutableStateOf(true)
         private set
+    var below by mutableStateOf(prefs.getBoolean("belowScreen",false))
+        private set
     fun toggle(){ visible=!visible }
-    fun status()=JSONObject(info.toString()).put("visible",visible)
+    fun status()=JSONObject(info.toString()).put("visible",visible).put("below",below)
     fun dispose(){scope.cancel();track?.close()}
-    fun bind(uri:Uri?,shared:JSONObject?=null){
+    private var onSelection:((ByteArray)->Unit)?=null
+    fun bind(uri:Uri?,shared:JSONObject?=null,share:((ByteArray)->Unit)?=null){
+        onSelection=share
         job?.cancel();track?.close();source=uri;incoming=shared;track=null
         key=uri?.let{uid(it.toString())}.orEmpty()
         choose(prefs.getString(key,"auto")?.takeUnless{it=="off"}?:"auto",false)
     }
     fun choose(pick:String,save:Boolean=true){
+        if(pick=="below"){below=!below;prefs.edit().putBoolean("belowScreen",below).apply();return}
         if(pick=="off"||pick=="show"){visible=pick=="show";return}
         if(save)visible=true
         job?.cancel()
         val uri=source
         val shared=incoming
+        val publish=onSelection.takeIf{save && uri!=null}
         info=JSONObject().put("loading",true)
         job=scope.launch{
             val result=withContext(Dispatchers.IO){
@@ -186,13 +203,17 @@ class Captions(private val ctx:Context){
                         obj.put("error","字幕格式无法解析，请选择其他文件")
                         null
                     }
-                    obj to decoded
+                    val packet=if(publish!=null && decoded!=null)
+                        packSharedTrack(JSONObject().put("rows",JSONArray()),JSONObject().put("name",obj.getString("name")).put("content",data))
+                        else null
+                    Triple(obj,decoded,packet)
                 }.onFailure{Log.w("BanSub","caption load failed "+it.javaClass.simpleName)}.getOrNull()
             }
             if(result==null){
                 info=JSONObject().put("error","字幕读取失败，请重试或更换文件")
             }else{
                 track?.close();info=result.first;track=result.second
+                result.third?.let{publish?.invoke(it)}
                 if(save&&!info.has("error")&&key.isNotEmpty())prefs.edit().putString(key,pick).apply()
             }
         }
@@ -201,7 +222,7 @@ class Captions(private val ctx:Context){
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class CaptionTrack(name:String,encoded:String){
-    private val source:Subtitle
+    private val source:Subtitle?
     private var styled:StyledAss?=null
     @Synchronized fun close(){styled?.close();styled=null}
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply{
@@ -213,7 +234,7 @@ class CaptionTrack(name:String,encoded:String){
         require(encoded.length<=MAX*2)
         val raw=Base64.decode(encoded,Base64.DEFAULT)
         require(raw.size in 1..MAX)
-        val text=decodeText(raw)
+        val text=decodeText(raw,name)
         require(text.lineSequence().take(40001).count()<=40000)
         val bytes=text.toByteArray()
         val parser:androidx.media3.extractor.text.SubtitleParser=when(name.substringAfterLast('.').lowercase()){
@@ -222,16 +243,18 @@ class CaptionTrack(name:String,encoded:String){
             "srt"->SubripParser()
             else->error("unknown format")
         }
-        source=parser.parseToLegacySubtitle(bytes,0,bytes.size)
-        require(source.eventTimeCount>0)
+        // Avoid parsing thousands of ASS effects twice.
         if(parser is SsaParser)styled=runCatching{StyledAss(bytes)}.onFailure{Log.w("BanSub","ASS fallback",it)}.getOrNull()
-        Log.i("BanSub","loaded "+source.eventTimeCount+" events styled="+(styled!=null))
+        source=if(styled!=null)null else parser.parseToLegacySubtitle(bytes,0,bytes.size).also{require(it.eventTimeCount>0)}
+        Log.i("BanSub","loaded bytes="+bytes.size+" styled="+(styled!=null))
     }
-    fun event(ms:Int)=styled?.event(ms)?:source.getNextEventTimeIndex(ms*1000L)
+    fun event(ms:Int)=styled?.event(ms)?:source?.getNextEventTimeIndex(ms*1000L)?:-1
     @Synchronized fun maskTop(canvas:Canvas,ms:Int){styled?.maskTop(canvas,ms)}
     @Synchronized fun occupiesTop(ms:Int)=styled?.prepare(ms)==true
-    @Synchronized fun draw(canvas:Canvas,ms:Int){
-        styled?.let{it.draw(canvas,ms);return}
+    @Synchronized fun draw(canvas:Canvas,ms:Int,below:Boolean=false){
+        styled?.let{it.draw(canvas,ms,below);return}
+        val source=source?:return
+        var firstBaseline=0f
         val index=event(ms)
         if(index!=last||last==-1){
             lines=source.getCues(ms*1000L).flatMap{it.text?.toString().orEmpty().lines()}
@@ -241,7 +264,8 @@ class CaptionTrack(name:String,encoded:String){
         lines.forEachIndexed{i,line->
             paint.textSize=if(i==0)54f else 43f
             paint.textSize*=minOf(1f,1760f/paint.measureText(line).coerceAtLeast(1f))
-            val y=1016f-(lines.size-i-1)*55
+            if(below && i==0)firstBaseline=1092f-paint.ascent()
+            val y=if(below)firstBaseline+i*55 else 1016f-(lines.size-i-1)*55
             paint.style=Paint.Style.STROKE;paint.strokeWidth=7f;paint.color=0xec090911.toInt()
             canvas.drawText(line,960f,y,paint)
             paint.style=Paint.Style.FILL;paint.color=Color.WHITE

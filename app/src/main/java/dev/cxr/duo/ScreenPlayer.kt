@@ -1,6 +1,8 @@
 package dev.cxr.duo
 
 import android.content.Context
+import android.media.MediaFormat
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import android.net.Uri
 import android.view.Surface
 import androidx.media3.common.*
@@ -50,8 +52,44 @@ private class PeerData(private val movie:RemoteMovie):BaseDataSource(true){
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class ScreenPlayer(context:Context):Playback {
-    private val exo=ExoPlayer.Builder(context).build()
+    // Matroska may omit maxInputSize. On PICO the FLAC decoder then defaults
+    // to 32 KiB, too small for 24-bit multichannel frames after a quiet intro.
+    private val exo=ExoPlayer.Builder(context,object:DefaultRenderersFactory(context){
+        override fun getCodecAdapterFactory():MediaCodecAdapter.Factory{
+            val factory=super.getCodecAdapterFactory()
+            return MediaCodecAdapter.Factory{config->
+                if(config.format.sampleMimeType==MimeTypes.AUDIO_FLAC){
+                    val format=config.mediaFormat
+                    val key=MediaFormat.KEY_MAX_INPUT_SIZE
+                    format.setInteger(key,maxOf(format.getInteger(key,0),256*1024))
+                }
+                factory.createAdapter(config)
+            }
+        }
+    }).setLoadControl(
+        // A 50 s lookahead can exceed 150 MiB in a high-bitrate scene.
+        // Bound queued samples independently of the PC page cache. Preserve
+        // time-based buffering for lighter scenes without overriding the cap.
+        DefaultLoadControl.Builder()
+            .setTargetBufferBytes((Runtime.getRuntime().maxMemory()/4)
+                .coerceIn(16L shl 20,48L shl 20).toInt())
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+    ).build()
     private var listener:Player.Listener?=null
+    internal fun sounds()=exo.currentTracks.groups.filter{it.type==C.TRACK_TYPE_AUDIO}.flatMap{group->
+        (0 until group.length).map{i->
+            val f=group.getTrackFormat(i)
+            val label=dev.cxr.arc.audioName(f.language,f.sampleMimeType)
+            dev.cxr.arc.Sound(label,group.isTrackSelected(i)){
+                if(!group.isTrackSupported(i))false else{
+                    exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
+                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup,i)).build()
+                    true
+                }
+            }
+        }
+    }
     override val currentPosition get()=exo.currentPosition.toInt()
     override val duration get()=exo.duration.coerceIn(0,Int.MAX_VALUE.toLong()).toInt()
     override val isPlaying get()=exo.playWhenReady

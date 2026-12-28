@@ -34,34 +34,47 @@ internal class AnimeMode(private val ctx:Context,private val route:(Surface)->Un
     private var eligible=false
     private var routed=false
     private var playing=false
+    private var smoothing=false
+    private var sourceHeight=1080
+    // Canvas coordinates are currently calibrated for full-height frames only.
+    val supported get()=eligible && sourceHeight==1080
+    val available get()=active
+    fun smooth(on:Boolean){
+        smoothing=on
+        if(on && eligible && (!viaVlc||playing))start()
+        if(!on && !enabled && gpu!=null)stop()
+    }
+    fun canvas(s:PanShot?,bitmap:android.graphics.Bitmap?){gpu?.canvas(s,bitmap) ?: bitmap?.recycle()}
+    fun tick(ms:Int,speed:Float){gpu?.tick(ms,speed)}
     private val timeout=Runnable{if(loading && playing && routed)fail(IllegalStateException("No frame"))}
     private fun notify(s:String)=Toast.makeText(ctx,s,Toast.LENGTH_SHORT).show()
     fun prepared(video:VideoComponent?,tex:SurfaceRenderTexture,surface:Surface,w:Int,h:Int,canRoute:Boolean,viaVlc:Boolean){
         this.viaVlc=viaVlc
         film=video;original=tex;direct=surface
-        eligible=w==1920 && h==1080 && canRoute && video!=null
+        sourceHeight=h
+        eligible=w==1920 && h in 720..1080 && h%2==0 && canRoute && video!=null
         Log.i(AnimeRenderer.TAG,"prepared ${w}x$h viaVlc=$viaVlc eligible=$eligible")
         if(enabled && eligible && (!viaVlc || playing))start()
     }
     fun playback(value:Boolean){
         playing=value
         // Wait for room sync to finish its initial seek before reattaching VLC.
-        if(value && viaVlc && enabled && eligible && gpu==null)start()
+        if(value && viaVlc && (enabled||smoothing) && eligible && gpu==null)start()
         main.removeCallbacks(timeout)
         if(playing && loading && routed)main.postDelayed(timeout,3500)
-        if(playing && !enabled && gpu!=null)stop()
+        if(playing && !enabled && !smoothing && gpu!=null)stop()
     }
     fun toggle(){
         if(!enabled && !eligible){
-            notify("请播放支持的 1080p SDR 视频，当前保留原画")
+            notify("请播放支持的 1920 宽 SDR 视频，当前保留原画")
             return
         }
         enabled=!enabled
         prefs.edit().putBoolean("anime4k",enabled).apply()
         if(enabled){
-            if(active)gpu?.compare(true) else if(!viaVlc || playing)start()
+            if(gpu!=null)gpu?.compare(true) else if(!viaVlc || playing)start()
             if(!playing && !active)notify("继续播放后启用超分")
-        }else if(active && !playing)gpu?.compare(false) else stop()
+        }else if(smoothing || (active && !playing))gpu?.compare(false) else stop()
     }
     private fun bind(t:SurfaceRenderTexture,s:Surface){
         val mat=checkNotNull(film).getVideoMaterial()
@@ -73,7 +86,7 @@ internal class AnimeMode(private val ctx:Context,private val route:(Surface)->Un
         if(gpu!=null)return
         loading=true
         try{
-            val t=SurfaceRenderTexture(3840,2160,3).apply{toGlobal()}
+            val t=SurfaceRenderTexture(3840,sourceHeight*2,3).apply{toGlobal()}
             target=t
             val out=checkNotNull(t.acquireSurface())
             lateinit var renderer:AnimeRenderer
@@ -89,10 +102,11 @@ internal class AnimeMode(private val ctx:Context,private val route:(Surface)->Un
                 active=true
                 bind(t,out)
                 loading=false
-                Log.i(AnimeRenderer.TAG,"4K bound")
-            }},{e->current{fail(e)}},{main.post{runCatching{t.close()}}})
+                Log.i(AnimeRenderer.TAG,"4K bound 3840x${sourceHeight*2}")
+            }},{e->current{fail(e)}},{main.post{runCatching{t.close()}}},sourceHeight)
             gpu=renderer
             renderer.start()
+            renderer.compare(enabled)
         }catch(e:Exception){fail(e)}
     }
     private fun fail(e:Throwable){
@@ -100,7 +114,7 @@ internal class AnimeMode(private val ctx:Context,private val route:(Surface)->Un
         enabled=false
         prefs.edit().putBoolean("anime4k",false).apply()
         stop()
-        notify("超分不可用，已恢复原画")
+        notify(if(smoothing)"插帧不可用，已恢复原画" else "超分不可用，已恢复原画")
     }
     private fun stop(reset:Boolean=false,dispose:Boolean=false){
         main.removeCallbacks(timeout)
@@ -112,6 +126,7 @@ internal class AnimeMode(private val ctx:Context,private val route:(Surface)->Un
         target=null;loading=false;routed=false;active=false
     }
     fun reset(dispose:Boolean=false){
+        smoothing=false
         stop(true,dispose)
         film=null;original=null;direct=null;eligible=false;viaVlc=false;playing=false
     }

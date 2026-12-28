@@ -27,12 +27,12 @@ fun library(cr:ContentResolver):List<LocalFilm> = runCatching{
     }.sortedByDescending{commentKey(it.title)!=null}
 }.getOrDefault(emptyList())
 
-fun loadTimeline(r:Room,f:Film):Timeline?{
+fun loadTimeline(r:Room,f:Film,videoMs:Int=0):Timeline?{
     if(f.dmSize==0)return null
     val bytes=f.comments ?: ByteArray(f.dmSize).also{r.fetch(f,-1,it,it.size)}
     val data=JSONObject(String(bytes,Charsets.UTF_8))
     require(data.getJSONArray("rows").length()<=100000)
-    return Timeline(data)
+    return Timeline(data,videoMs)
 }
 
 

@@ -4,7 +4,7 @@ app:
   slogan: "戴上头显，接着电脑上的进度，在沉浸曲幕里追番"
   description: |
     【PICO Space Program 参赛作品】
-    番映是一款为 PICO Space Pro 设计的动画追番应用。它把 Windows 上的弹弹play 动画片库带到头显。昨晚在电脑上看到一半的动画，今天戴上头显就能接着看。
+    番映是一款为 PICO Space Pro 设计的动画追番应用。可直接从 Windows 共享文件夹建立番映片库，也可以接入弹弹play。两个片库共用视频文件和播放进度。昨晚在电脑上看到一半的动画，今天戴上头显就能接着看。
 
     想补一部旧番，可以按季度浏览番表，也可以直接搜片名、看剧集列表。选好一话，从电脑串流原片，或提前下载到头显，离开电脑也能看。遇到片库没识别的动画，还可以直接浏览电脑上的共享文件夹。
 
@@ -14,7 +14,7 @@ app:
 
     想和朋友聊剧情时，可以邀请对方进入双人放映室。两个人都能选片、暂停和拖动进度，还能边看边语音，用手势或手柄指出画面里的细节。
 
-    番映不提供片源。使用动画片库需在 Windows 上运行弹弹play 和番映互联，首次使用请完成配对。未配对时仍可播放头显本地视频。双人串流需要双方网络支持直连，语音聊天需要麦克风权限。
+    番映不提供片源。使用电脑片库需在 Windows 上运行番映互联，首次使用请完成配对。弹弹play 可选。未配对时仍可播放头显本地视频。双人串流需要双方网络支持直连，语音聊天需要麦克风权限。
   tags: [ vibelab_server_vibe_app_tag_media_entertainment ]
   category: application
   icon: assets/icon.jpg
@@ -22,14 +22,14 @@ app:
   detail_images: [ assets/library.jpg, assets/quarter.jpg, assets/details.jpg, assets/cinema.jpg, assets/room.jpg ]
   videos: []
 version:
-  name: "3.8.9"
+  name: "3.8.24"
   notes: |
-    1. 新增头显端 Anime4K 超分，支持原生解码和 VLC 软解的 1080p SDR 动画，包括 H.264 Hi10P。
-    2. 可用手柄摇杆或捏合拖动银幕，单人和双人影院都能调整。
-    3. 支持内嵌字幕，改进 ASS 字幕渲染、弹幕过滤和字幕避让。
-    4. 改进片库配对、观看进度和房间返回流程，双人放映室使用四位房间码。
+    1. 新增独立的番映媒体库，未安装弹弹play 也能用电脑共享文件夹追番。请同步更新 Windows 互联，确认共享目录后点「保存并重连」。
+    2. 支持中日文和罗马字搜索，自动换算跨季集数、归类特别篇和合并多版本。
+    3. 可按声优和制作人员查找关联作品，优化内嵌 ASS 字幕显示。
+    4. 双人影院支持接着播放下一集，改进高码率拖动和同步。电脑辅助插帧需另装可选组件。
   contact_email: ""
-  review_notes: "可先从头显文件选择自备视频体验影院。体验动画库请在 Windows 安装 GitHub Releases v3.8.9 所附番映互联，打开弹弹play 并配对头显。双人功能需两台设备。"
+  review_notes: "可先从头显文件选择自备视频体验影院。体验动画库请在 Windows 安装 GitHub Releases v3.8.24 所附番映互联，添加视频文件夹并配对头显，弹弹play 可选。双人功能需两台设备。"
 build:
   repo_url: "https://github.com/CXR321/BanYing"
   repo_visibility: public
