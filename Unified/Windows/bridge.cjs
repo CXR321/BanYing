@@ -48,13 +48,41 @@ async function writeHistory(){
  dbStatus='进度待同步，等待弹弹play 空闲';retryAfter=Date.now()+120000
  }finally{writing=false}
 }
+let catalog
+try{catalog=require('./catalog.cjs').open()}catch(e){console.error('catalog unavailable',e.message)}
+function persist(task){
+ if(!catalog)return
+ try{return task(catalog)}catch(e){console.error('catalog error',e.message);catalog=null}
+}
+const mapping=require('./mapping.cjs')
+let posterTimer
+function buildIndependent(){
+ try{
+  const missing=mapping.build(lib)
+  if(cfg.metadata)mapping.posters(missing,(id,hash)=>{
+   for(const x of lib)if(x.banying?.bgm===id)x.banying.pic=hash
+   if(!posterTimer)posterTimer=setTimeout(()=>{info='封面更新 '+Date.now();posterTimer=null},12000)
+  }).catch(()=>{})
+ }catch(e){console.error('independent library unavailable',e.message)}
+}
 let decorationTimer
 function decorate(){
  clearTimeout(decorationTimer)
  require('./series.cjs').decorate(lib,cfg.metadata,()=>{
   clearTimeout(decorationTimer)
-  decorationTimer=setTimeout(()=>{decorate();info='片库更新 '+Date.now()},500)
+  decorationTimer=setTimeout(()=>{decorate();persist(c=>c.sync(lib,history.merge));info='片库更新 '+Date.now()},500)
  })
+}
+async function cacheCovers(rows){
+ for(const k of new Set(rows.filter(x=>!x.plain).map(x=>x.pic))){
+  if(!/^(?:[a-f0-9]{32}|[a-f0-9]{40})$/i.test(k))continue
+  const dest='work/'+k+'.jpg'
+  if(fs.existsSync(dest))continue
+  const src=k.length===40?path.join(cache,'Image',k):path.join(cache,'LibraryImage',k+'.jpg')
+  try{
+   if((await fs.promises.stat(src)).size<=4*1024*1024)await fs.promises.copyFile(src,dest,fs.constants.COPYFILE_EXCL)
+  }catch{}
+ }
 }
 async function refresh(){
  if(loading||writing)return
@@ -81,18 +109,22 @@ async function refresh(){
  let a=byCount.get(+m[3])?.filter(v=>Math.abs(v.time-Date.parse(m[1]))<=2000)
  if(a?.length===1)lookup.set(m[2],a[0].file)
  }}
- lib=(await folders.collect(cfg.libraries||cfg.library,index)).map(x=>({...x,uploadReceipt:receipts.get(x.eid),src:x.plain?[]:sources(x,lookup)}))
+ const scanned=await folders.collect(cfg.libraries||cfg.library,index)
+ lib=(persist(c=>c.restore(scanned))||scanned).map(x=>({...x,uploadReceipt:receipts.get(x.eid),src:x.plain?[]:sources(x,lookup)}))
  decorate()
+ buildIndependent()
  const matched=lib.filter(x=>!x.plain&&x.eid>0).length
- libraryStatus=metadataError?'无法读取弹弹play 数据库，请检查安装目录、Cache 和访问权限。当前仅显示共享文件。'
-  :!lib.length?'共享目录里没有可读取的视频，请在电脑端选择实际存放视频的文件夹。'
-  :!root?'当前只共享了文件。要显示番剧，请在电脑端设置弹弹play 目录。'
-  :!index.length?'弹弹play 片库和共享目录没有交集。请把弹弹play 中视频所在的目录添加到共享目录。'
-  :!matched?'已读取弹弹play 数据库，但共享视频没有关联到番剧。请在弹弹play 中检查识别结果。'
-  :'已匹配 '+matched+' 个番剧文件，共享 '+lib.length+' 个视频。'
+ persist(c=>c.sync(lib,history.merge))
+ if(root)cacheCovers(lib)
+ const local=lib.filter(x=>x.banying)
+ const count=new Set(local.map(x=>x.banying.aid)).size
+ libraryStatus=!lib.length?'共享目录里没有可读取的视频。':
+  (!metadataError&&catalog?'已匹配 · ':'')+'共享 '+lib.length+' 个视频 · 番映独立分组 '+count+' 部（'+local.length+' 个文件）'+
+  (metadataError?' · 弹弹play 暂不可用，已使用本地片库':root?' · 弹弹play 关联 '+matched+' 个文件':'')+
+  (!catalog?' · 本地数据库不可用，正在使用临时片库':'')
  indexed=true
  info='同步于 '+new Date().toTimeString().slice(0,5)
- }catch(e){console.error(e.message);info='同步失败，请检查弹弹play 目录';libraryStatus='无法扫描共享目录，请检查目录是否存在、有读取权限，移动硬盘是否已连接。'}finally{loading=false}
+ }catch(e){console.error(e.message);info='同步失败，请检查共享目录';libraryStatus='无法扫描共享目录，请检查目录是否存在、有读取权限，移动硬盘是否已连接。'}finally{loading=false}
 }
 const pending=new Map()
 async function comments(x,force=false){
@@ -177,7 +209,9 @@ const server=http.createServer(async(req,res)=>{
  if(req.headers['x-shelf']!==token)return res.writeHead(403).end()
  if(p==='/state'&&u.searchParams.has('cast'))return res.end(JSON.stringify(require('./cast.cjs')(u.searchParams)))
  if(/^\/img\/[a-f0-9]{32,40}$/i.test(p)){
- const k=p.slice(5),f=lib.some(x=>x.original&&x.pic===k)&&fs.existsSync('work/'+k+'.jpg')?'work/'+k+'.jpg':k.length===40?path.join(cache,'Image',k):path.join(cache,'LibraryImage',k+'.jpg')
+ const k=p.slice(5)
+ if(!lib.some(x=>x.pic===k||x.banying?.pic===k))return res.writeHead(404).end()
+ const f=fs.existsSync('work/'+k+'.jpg')?'work/'+k+'.jpg':k.length===40?path.join(cache,'Image',k):path.join(cache,'LibraryImage',k+'.jpg')
  res.setHeader('Content-Type','image/jpeg');return res.end(fs.readFileSync(f))
  }
  res.setHeader('Content-Type','application/json')
@@ -231,14 +265,14 @@ const server=http.createServer(async(req,res)=>{
  }
  const since=Number(u.searchParams.get('since'))
  const updates=p==='/state'&&since>0&&since<history.version?history.changes(lib,since):undefined
- res.end(JSON.stringify({updates,libraryStatus,initializing:loading&&!indexed,subtitles:true,online,info:dbStatus?info+" · "+dbStatus:info,version:history.version,loading,free,local,jobs:jobs.map(({id,mode,note,done})=>({id,mode,note,done}))}))
+ res.end(JSON.stringify({updates,banying:true,libraryStatus,initializing:loading&&!indexed,subtitles:true,online,info:dbStatus?info+" · "+dbStatus:info,version:history.version,loading,free,local,jobs:jobs.map(({id,mode,note,done})=>({id,mode,note,done}))}))
  }catch(e){console.error(e.message);res.writeHead(500).end()}
 })
 server.listen(port,'127.0.0.1',async()=>{
  setInterval(writeHistory,15000)
  upload=require('./link.cjs')(token,port,(ok,m)=>{
  online=ok
- if(m?.progress)history.ingest(m.progress,lib)
+ if(m?.progress){const ids=history.ingest(m.progress,lib);if(ids.size)persist(c=>c.update(lib,ids,history.merge))}
  if(m?.files){local=m.files;free=m.free}
  if(m?.url==='ping'&&indexed)return history.snapshot(local,lib)
  },readBlock)

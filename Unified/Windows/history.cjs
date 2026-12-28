@@ -25,7 +25,8 @@ function snapshot(files,lib){
  return {now:Date.now(),latest}
 }
 function ingest(updates,lib){
- if(!updates)return
+ const changed=new Set()
+ if(!updates)return changed
  const next={...records}
  let dirty=false
  for(const [key,r] of Object.entries(updates)){
@@ -33,13 +34,14 @@ function ingest(updates,lib){
  if(!id||!r)continue
  if(!Number.isSafeInteger(r.at)||r.at>Date.now()+300000||!(r.at>(next[id]?.at||0))||!Number.isInteger(r.sec)||r.sec<0||!Number.isInteger(r.total)||r.total<1||r.sec>r.total)continue
  next[id]={at:r.at,sec:r.sec,total:r.total}
- dirty=true
+ changed.add(id);dirty=true
  }
  if(dirty){
  fs.writeFileSync(file+'.tmp',JSON.stringify(next))
  fs.renameSync(file+'.tmp',file)
  records=next
  }
+ return changed
 }
 const checkpoint='work/written.json'
 const written=fs.existsSync(checkpoint)?JSON.parse(fs.readFileSync(checkpoint,'utf8')):{}
@@ -56,7 +58,7 @@ function acknowledge(queue,result){
  Object.assign(written,next)
 }
 function merge(x){
- const {path,src,rel,...v}=x
+ const {path,src,rel,stamp,...v}=x
  const r=records[x.id]
  // The local index may be populated by our own writeback. Only a later
  // desktop server acknowledgment is evidence for this viewing.

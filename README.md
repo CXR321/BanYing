@@ -1,6 +1,6 @@
 # 番映 · PICO 影院
 
-把 Windows 上的弹弹play 动画片库带进 PICO Space Pro，按季度找番，在沉浸曲幕上接着看。一个人可以直接播放头显文件，两个人可以先进房间，再轮流从各自的片库投屏。**只看头显视频或接收朋友的投屏，装一个 APK 就够了。**
+把 Windows 上的视频文件夹或弹弹play 动画片库带进 PICO Space Pro，按季度找番，在沉浸曲幕上接着看。一个人可以直接播放头显文件，两个人可以先进房间，再轮流从各自的片库投屏。**只看头显视频或接收朋友的投屏，装一个 APK 就够了。**
 
 **[下载头显版 APK](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk)**　·　[下载 Windows 互联服务](https://github.com/CXR321/BanYing/releases/latest/download/BanYing-Setup-x64.exe)　·　[拖动对比超分效果 ↗](https://cxr321.github.io/BanYing/)　·　[版本记录](https://github.com/CXR321/BanYing/releases)　·　[Agent 下载与校验](#agent-download)
 
@@ -9,6 +9,7 @@
 | 看头显里的视频 | 头显装 APK | 首页 → 打开头显视频 |
 | 和朋友一起看 | 两台头显各装 APK | 一起看 → 创建房间 / 加入朋友的房间 |
 | 看电脑里的视频，或下载到头显 | 头显装 APK，自己的 Windows 电脑装互联服务 | 连接电脑 → 首次连接 Windows |
+| 不安装弹弹play也能整理动画 | 头显 APK 和 Windows 互联服务 | 选择共享目录 → 媒体库 · 番映 |
 | 使用弹弹play 片库、弹幕和可选的记录同步 | 在电脑互联服务中另外指定弹弹play 目录 | 配对后打开媒体库 |
 
 已验证设备为 **PICO Space Pro**，需要 PICO 空间运行环境、Android API 35 和 arm64-v8a。电脑端支持 Windows 10/11 x64。普通用户无需下载 Source code、克隆仓库或安装开发工具。
@@ -17,7 +18,17 @@
 
 用头显浏览器下载上面的 [BanYing.apk](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk)，下载完成后打开文件，按系统提示安装。启动「番映」即可选片。没有电脑、没有弹弹play 账号也能使用。
 
-**升级到 3.8.23**　请在头显覆盖安装 APK。使用电脑片库时请同步更新 [Windows 互联服务](https://github.com/CXR321/BanYing/releases/latest/download/BanYing-Setup-x64.exe)。在已配对的电脑上确认原有目录，点击「保存并重连」即可。插帧组件无需更新。若提示签名冲突，请勿直接卸载，以免丢失应用数据。
+**升级到 3.8.24**　请在头显覆盖安装 APK。使用电脑片库时请同步更新 [Windows 互联服务](https://github.com/CXR321/BanYing/releases/latest/download/BanYing-Setup-x64.exe)。在已配对的电脑上确认原有目录，点击「保存并重连」即可。插帧组件无需更新。若提示签名冲突，请勿直接卸载，以免丢失应用数据。
+
+## 3.8.24 独立媒体库
+
+- 新增「媒体库 · 番映」，与原媒体库并列。两个入口共用视频文件和播放进度，分别识别作品和统计正篇。单人和双人影院均可选片。
+- 不安装弹弹play也能用电脑片库。在 Windows 互联里留空弹弹play目录，添加共享视频文件夹，点「检查片库」。未识别的视频仍可从「电脑文件」播放。
+- 支持中日文和罗马字搜索、跨季编号、多版本合并及特别篇分类。选集时可核对换算前的文件话数。自动识别仍可能有误，原媒体库继续保留。
+- 修复《GROTESQQQUE -怪异-》等剧场版分集发行时匹配不到的问题。保留每集独立进度。
+- 本地索引支持离线识别。需要联网补全封面时，在 Windows 互联勾选「联网补充剧名和封面」，会向 Bangumi 发送提取的剧名或条目 ID。弹弹play 的缓存弹幕及记录写回仍需配置弹弹play。
+
+离线数据来自 bangumi-data 和 anime-offline-database，详见[数据来源及许可](https://github.com/CXR321/BanYing/blob/v3.8.24/Unified/Windows/DATA.md)。
 
 ## 3.8.23 制作人员与参与作品
 
@@ -148,7 +159,7 @@
 1. 在 Windows 安装并打开 [PICO 互联](https://www.picoxr.com/cn/software/pico-connect)，连接头显。请让电脑与头显在可互相访问的可信局域网内。
 2. 打开头显番映，选择右上角「连接电脑」→「首次连接 Windows」。电脑端可直接下载上面的 EXE。已有 APK 的用户也可以选「保存内置安装包」，将头显 Download 目录中的 EXE 通过 USB 文件传输复制到电脑。两种方法任选一种。
 3. 在电脑上打开安装程序，点击「添加」选择**一个或多个共享视频目录**，可用「移除」取消选择。所选目录及其子目录中的受支持视频都可被配对头显读取和保存。请勿选择整个磁盘或包含私人文件的目录。
-4. 弹弹play 便携版目录可以留空。需要番剧信息和缓存弹幕时，选择自己信任的弹弹play 目录，里面应有 LiteDB.dll 和 Cache。程序会从运行中的播放器、注册表、常用安装目录及桌面和开始菜单快捷方式查找弹弹play。请核对自动填入的路径，点击「检查片库」后再保存。默认只读。要将头显进度写回电脑，请在安装界面勾选「同步新观看记录」。
+4. 弹弹play 便携版目录可以留空。需要原有弹弹play片库和缓存弹幕时，选择自己信任的弹弹play 目录，里面应有 LiteDB.dll 和 Cache。程序会从运行中的播放器、注册表、常用安装目录及桌面和开始菜单快捷方式查找弹弹play。请核对自动填入的路径，点击「检查片库」后再保存。默认只读。要将头显进度写回电脑，请在安装界面勾选「同步新观看记录」。
 5. **首次配对**　头显点「开始配对」，电脑点「安装并连接」。两边的 8 位校验码一致时，先在电脑点「是」，再在头显确认。配对码与观影房间码用途不同。陌生请求请拒绝。
 6. 保留默认的「登录 Windows 后自动启动」。以后登录 Windows，连接 PICO 互联并打开番映，服务会自动重连。首次索引大目录可能需要稍等。
 
