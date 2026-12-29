@@ -189,7 +189,7 @@ function recognize(rows){
    if(options.length===1){q.season=options[0].season;q.number-=options[0].offset}
   }
   // Punctuation can itself mark a sequel: e.g. Gochuumon ... ? vs ??.
-  const suffix=q.title.normalize('NFKC').match(/[?!]{2,}$/)?.[0]||''
+  const suffix=q.title.normalize('NFKC').match(/(?:[?!]{2,}|♭)$/)?.[0]||''
   const key=[norm(q.title)+suffix,q.year||'',q.season,q.movie?'film':'series'].join(':')
   if(!groups.has(key))groups.set(key,[])
   groups.get(key).push(q)

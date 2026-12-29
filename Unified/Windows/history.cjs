@@ -1,6 +1,9 @@
 const fs=require('fs')
 const file='work/history.json'
 let records=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{}
+// Arrival order differs from playback timestamps after a reconnect.
+let revision=Math.max(0,...Object.values(records).map(x=>x.at))
+const revisions=new Map()
 function resolve(key,lib){
  if(!/^(?:[a-f0-9]{8}|[a-f0-9-]{36})(:test)?$/.test(key))return
  const prefix=key.split(':')[0]
@@ -33,13 +36,18 @@ function ingest(updates,lib){
  const id=resolve(key,lib)
  if(!id||!r)continue
  if(!Number.isSafeInteger(r.at)||r.at>Date.now()+300000||!(r.at>(next[id]?.at||0))||!Number.isInteger(r.sec)||r.sec<0||!Number.isInteger(r.total)||r.total<1||r.sec>r.total)continue
- next[id]={at:r.at,sec:r.sec,total:r.total}
+ const prev=next[id]
+ const sameCut=prev&&Math.abs(prev.total-r.total)<=Math.max(5,r.total*.02)
+ const completed=r.sec>=.9*r.total||!!(sameCut&&(prev.completed||prev.sec>=.9*prev.total))
+ next[id]={at:r.at,sec:r.sec,total:r.total,completed}
  changed.add(id);dirty=true
  }
  if(dirty){
  fs.writeFileSync(file+'.tmp',JSON.stringify(next))
  fs.renameSync(file+'.tmp',file)
  records=next
+ revision=Math.max(revision+1,...Array.from(changed,id=>next[id].at))
+ for(const id of changed)revisions.set(id,revision)
  }
  return changed
 }
@@ -69,6 +77,7 @@ function merge(x){
  v.sec=Math.round((x.pos||0)*x.duration)
  v.source='电脑'
  if(r&&r.at>=x.played){
+ if(r.completed)v.fileCompleted=true
  v.source='PICO';v.played=r.at;v.sec=r.sec;v.duration=r.total;v.pos=r.sec/r.total;v.last=r.at/1000+62135596800
  }
  return v
@@ -94,11 +103,11 @@ function catalog(lib){
 // Return only affected series while the library snapshot is unchanged.
 function changes(lib,since){
  if(!Number.isSafeInteger(since)||since<=0)return
- const ids=new Set(lib.filter(x=>records[x.id]?.at>since).map(x=>x.aid))
+ const ids=new Set(lib.filter(x=>(revisions.get(x.id)??records[x.id]?.at)>since).map(x=>x.aid))
  if(ids.size>8)return
  const subset=lib.filter(x=>ids.has(x.aid))
  if(subset.length>128)return
  return catalog(subset).map(x=>({id:x.id,sec:x.sec,pos:x.pos,duration:x.duration,played:x.played,last:x.last,
-    source:x.source,watched:x.watched,headsetSeen:!!x.headsetSeen,cloudHistory:x.cloudHistory||null}))
+    source:x.source,fileCompleted:!!x.fileCompleted,watched:x.watched,headsetSeen:!!x.headsetSeen,cloudHistory:x.cloudHistory||null}))
 }
-module.exports={changes,catalog,pending,acknowledge,snapshot,merge,ingest,get version(){return Math.max(0,...Object.values(records).map(x=>x.at))}}
+module.exports={get revision(){return revision},changes,catalog,pending,acknowledge,snapshot,merge,ingest,get version(){return Math.max(0,...Object.values(records).map(x=>x.at))}}

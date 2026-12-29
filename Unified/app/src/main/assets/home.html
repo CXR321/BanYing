@@ -111,7 +111,7 @@ function episodeGroups(g,local=false,preferred=-1){
   if(!groups.has(key))groups.set(key,{versions:[],seen:false,headset:false})
   const group=groups.get(key)
   group.seen||=!!(e.desktopSeen||e.seenAt||e.source==='电脑'&&e.pos>=.9)
-  group.headset||=!!(e.headsetSeen||e.finished||e.duration>0&&e.sec>=e.duration*.9)
+  group.headset||=!!(e.fileCompleted||e.headsetSeen||e.finished||e.duration>0&&e.sec>=e.duration*.9)
   if(!local||e.num)group.versions.push(j)
  }
  const score=j=>{
@@ -130,7 +130,7 @@ function episodeGroups(g,local=false,preferred=-1){
 function progress(g){
  const x=g.eps[0],episodes=g.episodes||episodeGroups(g)
  const regular=episodes.filter(t=>!g.eps[t.index].special)
- const total=Number(x.episodeTotal)||regular.length
+ const total=Math.max(Number(x.episodeTotal)||0,regular.length)
  if(x.plain&&!x.episodeNo&&!x.imported||!x.id||!total||!x.episodeTotal&&!(x.eid>0)&&!regular.some(t=>episodeKey(g.eps[t.index]).startsWith('regular:')))
   return g.eps.length>1?g.eps.length+' 个文件':x.num?'头显':'视频'
  // The desktop can have history for episodes outside the shared folders.
@@ -167,14 +167,44 @@ function saveCatalog(){
 }
 const episodeSort=new Intl.Collator('zh',{numeric:true})
 let originalLibrary=[],independentLibrary=null,localFiles=[],independentMode=false,hasBanying=false
-// Reuse the physical file and its playback position. Never carry over the other library's episode or series identity.
+// Resume belongs to the physical file. Keep completion separate from current
+// position: a rewatch or a desktop mark can leave the position below 90%.
+function mappedSpecial(x,b){
+ // Only trust an external bonus classification beyond the regular season.
+ return !!b.special||!!(x.special&&+x.anilist>0&&+x.anilist===+b.anilist&&+x.episodeTotal>0&&b.episodeNo>+x.episodeTotal)
+}
+function sameCredit(x,b){
+ return !!b && !!x.special===mappedSpecial(x,b) && !(+x.anilist>0 && +b.anilist>0 && +x.anilist!==+b.anilist)
+}
+// A desktop season may include watched episodes outside the shared folders.
+// Only use that summary when the two catalogs map the same season one-to-one.
+function sharedTotals(rows){
+ const works=new Map(),owners=new Map()
+ for(const x of rows){
+  const b=x.banying
+  if(!b||mappedSpecial(x,b)||!b.episodeNo||!(x.eid>0||x.externalEpisode>0))continue
+  const k=b.aid,aid=String(x.aid),ep=String(x.externalEpisode||x.eid)
+  if(!works.has(k))works.set(k,{aid,episodeTotal:+x.episodeTotal,watched:+x.watched||0,valid:true,files:new Map(),numbers:new Map()})
+  const g=works.get(k)
+  if(owners.has(aid)&&owners.get(aid)!==k)owners.set(aid,null)
+  else owners.set(aid,k)
+  if(!sameCredit(x,b)||g.aid!==aid||!(g.episodeTotal>0)||+x.episodeTotal!==g.episodeTotal||
+     g.files.has(ep)&&g.files.get(ep)!==b.episodeNo||
+     g.numbers.has(b.episodeNo)&&g.numbers.get(b.episodeNo)!==ep)g.valid=false
+  g.files.set(ep,b.episodeNo);g.numbers.set(b.episodeNo,ep)
+ }
+ for(const [k,g] of works)if(!g.valid||g.numbers.size>g.episodeTotal||owners.get(g.aid)!==k)works.delete(k)
+ return works
+}
 function banyingFile(x){
  const b=x.banying
  if(!b?.aid||!b.title)return null
+ const aligned=sameCredit(x,b),special=mappedSpecial(x,b)
  return {id:x.id,name:x.name,filename:x.filename,folder:x.folder,size:x.size,downloaded:x.downloaded,added:x.added,
   played:x.played,last:x.last,sec:x.sec,pos:x.pos,duration:x.duration,source:x.source,dm:x.dm,
+  fileCompleted:x.fileCompleted,desktopSeen:aligned?x.desktopSeen:undefined,seenAt:aligned?x.seenAt:undefined,headsetSeen:aligned&&x.headsetSeen,
   banyingView:true,aid:'banying:'+b.aid,title:b.title,original:b.original||b.title,aliases:b.aliases,seriesYear:b.seriesYear,
-  pic:b.pic,anilist:b.anilist,air:b.air,ep:b.ep,episodeNo:b.episodeNo,fileEpisode:b.fileEpisode,special:b.special,specialKey:b.specialKey}
+  pic:b.pic,anilist:b.anilist,air:b.air,ep:special&&!b.special?x.ep:b.ep,episodeNo:special?undefined:b.episodeNo,fileEpisode:b.fileEpisode,special,specialKey:b.specialKey||(special&&x.eid>0?'bonus:'+x.eid:undefined)}
 }
 function selectLibrary(){
  const includeStars=tab===3&&[...favorites].some(k=>String(k).startsWith('banying:'))
@@ -189,6 +219,7 @@ function group(files){
  h=0;draw()
 }
 function buildLibrary(files,independent){
+ const totals=independent?sharedTotals(cache):null
  const localById=new Map()
  for(const f of files){
   const m=f.name.match(/-([a-f0-9]{8}) 原片[.]/)
@@ -206,6 +237,8 @@ function buildLibrary(files,independent){
  for(const row of cache){
   const x=independent?banyingFile(row):row
   if(!x)continue
+  const summary=totals?.get(row.banying?.aid)
+  if(summary){x.episodeTotal=summary.episodeTotal;x.watched=summary.watched}
   let f=localById.get(x.id.slice(0,8))
   if(!online&&!paired&&!f)continue
   if(f)hits.add(f.num)
@@ -257,7 +290,7 @@ async function refresh(force=false){
    }else if(s.version!==version&&Array.isArray(s.updates)){
     const patch=new Map(s.updates.map(x=>[x.id,x]))
     for(const e of cache)if(patch.has(e.id))Object.assign(e,patch.get(e.id))
-    version=s.version;rebuild=true
+    version=s.version;rebuild=true;saveCatalog()
    }
    connected=true
   }catch{}

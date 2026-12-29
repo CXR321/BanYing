@@ -20,3 +20,19 @@ test('pending headset completion counts only once, with no false cloud receipt',
   assert.equal(history.changes(rows,at).length,0)
  }finally{process.chdir(cwd);fs.rmSync(dir,{recursive:true,force:true})}
 })
+test('a late update for another file advances the cursor and rewatch keeps completion',()=>{
+ const cwd=process.cwd(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'by-order-'))
+ try{
+  process.chdir(dir);fs.mkdirSync('work')
+  delete require.cache[require.resolve('../history.cjs')]
+  const h=require('../history.cjs'),at=Date.now()
+  const rows=[1,2].map(i=>({id:String(i).padStart(36,'0'),aid:String(i),duration:100,played:0,src:[],plain:true}))
+  const put=(i,t,sec)=>h.ingest({[rows[i].id]:{at:t,sec,total:100}},rows)
+  put(0,at,95);put(1,at-2000,45)
+  assert.ok(h.revision>at)
+  assert.equal(h.changes(rows,at)[0].sec,45)
+  put(0,at+1,15)
+  assert.equal(h.catalog(rows)[0].sec,15)
+  assert.equal(h.catalog(rows)[0].fileCompleted,true)
+ }finally{process.chdir(cwd);fs.rmSync(dir,{recursive:true,force:true})}
+})

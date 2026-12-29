@@ -123,7 +123,7 @@ async function refresh(){
   (metadataError?' · 弹弹play 暂不可用，已使用本地片库':root?' · 弹弹play 关联 '+matched+' 个文件':'')+
   (!catalog?' · 本地数据库不可用，正在使用临时片库':'')
  indexed=true
- info='同步于 '+new Date().toTimeString().slice(0,5)
+ info='同步于 '+new Date().toTimeString().slice(0,8)
  }catch(e){console.error(e.message);info='同步失败，请检查共享目录';libraryStatus='无法扫描共享目录，请检查目录是否存在、有读取权限，移动硬盘是否已连接。'}finally{loading=false}
 }
 const pending=new Map()
@@ -264,8 +264,8 @@ const server=http.createServer(async(req,res)=>{
  if(p==='/cancel'){const j=jobs.find(j=>!j.done&&j.id===u.searchParams.get('id')&&j.mode===u.searchParams.get('mode'));if(j){j.cancel=true;j.proc?.kill();if(j!==active){j.done=true;j.note='已取消'}}}
  }
  const since=Number(u.searchParams.get('since'))
- const updates=p==='/state'&&since>0&&since<history.version?history.changes(lib,since):undefined
- res.end(JSON.stringify({updates,banying:true,libraryStatus,initializing:loading&&!indexed,subtitles:true,online,info:dbStatus?info+" · "+dbStatus:info,version:history.version,loading,free,local,jobs:jobs.map(({id,mode,note,done})=>({id,mode,note,done}))}))
+ const updates=p==='/state'&&since>0&&since<history.revision?history.changes(lib,since):undefined
+ res.end(JSON.stringify({updates,banying:true,libraryStatus,initializing:loading&&!indexed,subtitles:true,online,info:dbStatus?info+" · "+dbStatus:info,version:history.revision,loading,free,local,jobs:jobs.map(({id,mode,note,done})=>({id,mode,note,done}))}))
  }catch(e){console.error(e.message);res.writeHead(500).end()}
 })
 server.listen(port,'127.0.0.1',async()=>{

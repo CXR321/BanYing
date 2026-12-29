@@ -41,12 +41,26 @@ class ParallelLibraryTest {
        b.recycle()
      }
     }
+    val byFile="g=>Object.fromEntries(g.episodes.flatMap(t=>t.versions.map(i=>[g.eps[i].id,[t.seen,t.headset,g.eps[i].sec]])))"
+    val counts=js("("+byFile+")(data.find(g=>g.eps[0].anilist===2167))")
+    val independent=js("progress(data.find(g=>g.eps[0].anilist===2167))")
     snap("independent")
+    js("search();$('query').value='魂环';find('魂环');$('query').blur()")
+    waitFor("document.getElementById('res').innerText.includes('魂环')")
+    snap("spirit-search")
+    js("d.close();detail(data.findIndex(g=>g.name==='魂环'),0)")
+    waitFor("document.querySelectorAll('.episodeGrid button').length>=7")
+    snap("spirit-detail")
+    js("d.close()")
     check(js("document.querySelector('header').scrollWidth<=innerWidth+2")=="true")
     js("detail(data.findIndex(g=>g.eps[0].anilist===2167),0)")
     snap("by-episodes")
     js("d.close();navigateTab(1)")
     waitFor("!independentMode && data.some(g=>g.name==='CLANNAD')")
+    val original=js("progress(data.find(g=>g.name==='CLANNAD'))")
+    android.util.Log.i("ParallelLib","CLANNAD original=$original independent=$independent")
+    check(original==independent)
+    check(js("(()=>{const a="+counts+",b=("+byFile+")(data.find(g=>g.name==='CLANNAD'));return Object.keys(a).length>=22&&Object.keys(a).every(k=>JSON.stringify(a[k])===JSON.stringify(b[k]))})()")=="true")
    }finally{inst.runOnMainSync{host?.finish()};Thread.sleep(700);guest.close();room.close()}
  }
 }

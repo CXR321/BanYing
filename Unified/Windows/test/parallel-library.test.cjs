@@ -41,3 +41,25 @@ test('old server keeps the original library available',()=>{
  assert.match(app.innerHTML,/请更新电脑/)
  assert.equal(run('navigateTab(1);data[0].name'),'Unknown')
 })
+for(const room of [true,false])test('desktop completion survives a rewatch and counts versions once / room='+room,()=>{
+ const episode=(id,n,fields)=>({...row(id,n,{anilist:123}),eid:100+n,ep:'第'+n+'话',episodeTotal:2,watched:1,...fields})
+ const rows=[episode('a',1,{sec:302}),episode('b',1,{sec:73}),episode('c',2,{desktopSeen:false,seenAt:0})]
+ const {run}=screen(rows,room)
+ assert.equal(run('navigateTab(6);progress(data[0])'),'1/2')
+ assert.equal(run('data[0].episodes[0].seen'),true)
+ assert.equal(run('args(0,0).sec'),302)
+ assert.equal(run('args(0,1).sec'),73)
+ assert.equal(run('rows[2].headsetSeen=true;group([]);progress(data[0])'),'2/2 ✓')
+ assert.equal(run('navigateTab(1);progress(data[0])'),'2/2 ✓')
+})
+test('partial season uses desktop summary but does not mark a particular unplayed episode',()=>{
+ const {run}=screen([{...row('one',1,{anilist:123}),episodeTotal:22,watched:19,desktopSeen:false,seenAt:0}])
+ assert.equal(run('navigateTab(6);progress(data[0])'),'19/22')
+ assert.equal(run('data[0].episodes[0].seen'),false)
+})
+test('split seasons do not inherit whole-series totals and bonus files stay available',()=>{
+ const {run}=screen([row('a',1,{anilist:123}),{...row('b',2,{anilist:123,aid:'other'}),eid:7},
+  {...row('bonus',10,{anilist:123}),eid:8,special:true,ep:'S1 番外'}])
+ assert.equal(run('navigateTab(6);data.every(g=>progress(g)==="1/1 ✓")'),true)
+ assert.equal(run('data.flatMap(g=>g.eps).some(x=>x.special&&x.id==="bonus")'),true)
+})

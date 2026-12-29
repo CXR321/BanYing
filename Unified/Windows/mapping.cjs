@@ -1,9 +1,9 @@
 'use strict'
 const fs=require('node:fs'),path=require('node:path'),z=require('node:zlib')
 const {createHash}=require('node:crypto')
-const key=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}+]/gu,'')
+const key=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}+♭]/gu,'')
 const read=f=>JSON.parse(z.gunzipSync(fs.readFileSync(path.join(__dirname,f)))).rows
-let table
+let table,calendarIds
 function load(){
  const byId=new Map(),names=new Map()
  function add(item,name,strong){
@@ -14,7 +14,7 @@ function load(){
   map.set(item,strong||map.get(item)||false)
  }
  for(const [id,bgm,type,air,jp,cn,...aliases] of read('calendar.gz')){
-  const item={id,bgm,type,air,jp,cn,year:Math.floor(air/10000)}
+  const item={id,bgm,type,air,jp,cn,translations:aliases,year:Math.floor(air/10000)}
   if(id)byId.set(id,item)
   add(item,jp,true);add(item,cn,true)
   for(const n of aliases)add(item,n,false)
@@ -32,10 +32,16 @@ function load(){
   }
   item??={id,type:type.toLowerCase(),year}
   if(type==='MOVIE')item.parts=aliases.map(key).filter(n=>n.length>=5)
+  item.translations??=[]
+  if(!byId.has(id))byId.set(id,item)
   item.en=en;item.episodes=episodes;item.format=type
   add(item,en,true)
   for(const n of aliases)add(item,n,false)
  }
+ // The calendar entry predates the romanized release alias in aliases.gz.
+ const spirit=byId.get(219548)
+ if(spirit?.bgm===718694){add(spirit,'Spirit Circle',true);add(spirit,'魂環',true);spirit.translations.push('Spirit Circle','魂環')}
+ calendarIds=byId
  return names
 }
 function lookup(title,season=1,year='',film=false){
@@ -71,7 +77,59 @@ function filmTitle(file){
  return name.replace(/^\[[^\]]+\]\s*\[([^\]]+)\]/,'$1 ').replace(/\[[^\]]*\]/g,' ').replace(/\([0-9a-f]{8}\)$/i,'').trim()
 }
 const imageKey=id=>createHash('sha1').update('banying-bgm-cover:'+id).digest('hex')
+// Use desktop hints only for files already matched in the authorized scan.
+// No transfer of provider IDs into the physical file or writeback path.
+function reconcile(rows){
+ const {extraTag,extraDir}=require('./series.cjs')
+ const ids=new Map()
+ for(const x of rows){
+  const b=x.banying
+  if(!b||!b.anilist||!x.anilist||+b.anilist!==+x.anilist||!(x.eid>0||x.externalEpisode>0))continue
+  ids.set(+x.anilist,b)
+ }
+ for(const x of rows){
+  if(!(x.eid>0||x.externalEpisode>0)||!x.aid||!x.title||x.special)continue
+  const file=path.parse(x.path)
+  if(extraTag.test(file.name)||extraDir.test(path.basename(file.dir))||/(\[IV\d*\]|Music Video|Dance Version|Tea Party|Mini Anime)/i.test(file.name))continue
+  const number=Number(x.ep?.match(/^第\s*(\d+)\s*[话話集]/)?.[1])
+  if(!number)continue
+  const xId=+x.anilist||0
+  const b=x.banying
+  if(!b){
+   if(!/(?:\b(?:OVA|OAD|Film|Movie)\b|剧场版|劇場版)/i.test(file.name))continue
+   x.banying={independent:true,aid:xId?'al-'+xId:'desktop-'+x.aid,title:x.title,
+    original:x.title,episodeNo:number,fileEpisode:number,ep:x.ep,special:false}
+  }else if(b.special)continue
+  else if(b.anilist&&xId&&+b.anilist!==xId){
+   const meta=calendarIds.get(+b.anilist),other=calendarIds.get(xId)
+   if(!meta||!other||!meta.translations.some(s=>key(s).length>=10&&[other.jp,other.en,...other.translations].some(t=>key(s)===key(t))))continue
+   b.anilist=xId;b.aid='al-'+xId
+  }
+  const v=x.banying
+  const known=ids.get(xId)
+  const sameId=xId&&+v.anilist===xId
+  if(!sameId&&v.episodeNo!==number)continue
+  if(!v.anilist&&!v.bgm&&xId){
+   v.aid='al-'+xId;v.anilist=xId
+   if(known?.bgm)v.bgm=known.bgm
+  }
+  const old=v.title
+  const meta=calendarIds.get(xId)
+  if(meta&&v.anilist===xId){
+   if(meta.bgm)v.bgm=meta.bgm
+   if(meta.air){v.air=meta.air;v.seriesYear=meta.year}
+   if(meta.cn)v.title=meta.cn
+   if(meta.jp)v.original=meta.jp
+  }
+  if(!v.bgm&&/[\u3400-\u9fff]/.test(x.title)&&!(/[\u3400-\u9fff]/.test(old)&&!known))v.title=x.title
+  if(known?.bgm&&!meta?.cn)v.title=known.title
+  v.aliases=[...new Set([v.aliases,old,x.title,v.original,meta?.en,...(meta?.translations||[]).slice(0,6)].filter(Boolean))].join(' ')
+  if(!v.air&&+x.air>0)v.air=+x.air
+  if(!v.pic&&/^(?:[a-f0-9]{32}|[a-f0-9]{40})$/i.test(x.pic))v.pic=x.pic
+ }
+}
 function build(rows){
+ table??=load()
  const shadow=rows.map(x=>({path:x.path}))
  require('./series.cjs').recognize(shadow)
  const covers=new Map(),ambiguous=new Set()
@@ -178,6 +236,12 @@ function build(rows){
    Object.assign(x,{aid,title,original:hit.jp||hit.en,aliases,seriesYear:hit.year||x.seriesYear,
     air:hit.air||0,anilist:hit.id||undefined,bgm:hit.bgm||undefined,pic})
   }
+ }
+ reconcile(rows)
+ for(const {banying:b} of rows)if(b?.bgm&&!b.pic){
+  const hash=imageKey(b.bgm)
+  if(fs.existsSync('work/'+hash+'.jpg'))b.pic=hash
+  else if(!missing.has(b.bgm))missing.set(b.bgm,[b])
  }
  return missing
 }
