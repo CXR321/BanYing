@@ -76,6 +76,17 @@ private fun movieKey(stem:String):String?{
     if(Regex("""\bs\d{1,2}e\d+|第\d+[话集]""").containsMatchIn(title))return null
     return title.replace(Regex("""[\s._-]+"""),"")+":"+m.groupValues[2]
 }
+private fun episodeRank(a:String,b:String):Int{
+    val left=part(a)
+    val right=part(b)
+    if(left.isEmpty()||right.isEmpty())return 0
+    if(left==right)return 50
+    val x=left.substringBefore('|')
+    val y=right.substringBefore('|')
+    if(left.substringAfter('|')!=right.substringAfter('|')||x.length<10||x.length!=y.length)return 0
+    val i=x.indices.singleOrNull{x[it]!=y[it]}?:return 0
+    return if(x[i] in 'a'..'z'&&y[i] in 'a'..'z')40 else 0
+}
 internal fun score(stem:String,name:String):Int{
     val sub=name.substringBeforeLast('.')
     val a=movieKey(stem)
@@ -84,13 +95,12 @@ internal fun score(stem:String,name:String):Int{
         stem.equals(sub,true)->100
         sub.startsWith("$stem.",true)->80
         a!=null&&b!=null->if(a==b)65 else 0
-        part(stem).isNotEmpty()&&part(stem)==part(sub)->50
-        else->0
+        else->episodeRank(stem,sub)
     }
     if(rank==0)return 0
     return rank+(if(sub.contains(".default.",true))1 else 0)+when(sub.substringAfterLast('.').lowercase()){
-        "chs","zh-cn","zh-hans","简中","简体"->5
-        "cht","zh-tw","zh-hant","繁中","繁体"->3
+        "sc","chs","zh-cn","zh-hans","简中","简体"->5
+        "tc","cht","zh-tw","zh-hant","繁中","繁体"->3
         else->0
     }
 }
@@ -117,7 +127,7 @@ private fun decodeText(raw:ByteArray,name:String=""):String{
         return when{
             raw.size>=2 && (raw[0].toInt()==-1&&raw[1].toInt()==-2||raw[0].toInt()==-2&&raw[1].toInt()==-1)->String(raw,Charsets.UTF_16)
             '\uFFFD' in utf->String(raw,Charset.forName(when(name.substringBeforeLast('.').substringAfterLast('.').lowercase()){
-                "cht","zh-tw","zh-hant","繁中","繁体"->"Big5"
+                "tc","cht","zh-tw","zh-hant","繁中","繁体"->"Big5"
                 "ja","jp","jpn"->"Shift_JIS"
                 else->"GB18030"
             }))

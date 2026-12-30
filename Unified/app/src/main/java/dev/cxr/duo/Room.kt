@@ -455,7 +455,8 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                     q.optBoolean("newest"),q.optBoolean("finishedLast"))
                 val rows=org.json.JSONArray()
                 for(row in page.rows)rows.put(org.json.JSONArray().put(row.index).put(row.label).put(row.count)
-                    .put(group<0 && view.series[row.index].episodes.firstOrNull()?.poster?.isNotBlank()==true))
+                    .put(group<0 && view.series[row.index].episodes.firstOrNull()?.poster?.isNotBlank()==true)
+                    .put(if(group<0)view.series[row.index].anilist else 0))
                 reply(org.json.JSONObject().put("total",page.total).put("rows",rows))
             }
         }.onFailure{Log.w("Duo","Invalid shelf message")}

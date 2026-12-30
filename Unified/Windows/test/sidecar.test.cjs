@@ -55,3 +55,17 @@ test('4K movie with alternate 1080p subtitles, NFO and local artwork',async t=>{
  put(stem+'.srt')
  assert.equal(subtitles(root,x,'auto').name,stem+'.srt')
 })
+
+test('romanization variants match by episode while manual selection stays available',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'banying-conte-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const file=path.join(root,'[VCB-Studio] Shoujo Conte All Starlight [01][Ma10p_1080p][x265_flac].mkv')
+ fs.writeFileSync(file,'movie')
+ const s='[Nekomoe kissaten] Shoujo Conto All Starlight 01 [BDRip 1080p HEVC-10bit FLAC].SC.ass'
+ for(const name of [s,s.replace('.SC.','.TC.'),s.replace(' 01 ',' 02 '),'Unrelated title 01.ass'])fs.writeFileSync(path.join(root,name),'sub')
+ const x={path:file},auto=subtitles(root,x,'auto')
+ assert.equal(auto.name,s)
+ assert.equal(auto.files.length,4)
+ assert.equal(subtitles(root,x,auto.files[1].id).name,s.replace('.SC.','.TC.'))
+ assert.equal(require('../folders.cjs').subScore(path.parse(file).name,s.replace(' 01 ',' 02 ')),0)
+})

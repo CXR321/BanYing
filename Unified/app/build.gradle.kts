@@ -13,8 +13,8 @@ android {
         applicationId = "dev.cxr.byp.banying"
         minSdk = 35
         targetSdk = 35
-        versionCode = 57
-        versionName = "3.8.29"
+        versionCode = 58
+        versionName = "3.8.30"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }

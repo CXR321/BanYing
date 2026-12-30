@@ -66,6 +66,25 @@ class ParallelLibraryTest {
     android.util.Log.i("ParallelLib","CLANNAD original=$original independent=$independent")
     check(original==independent)
     check(js("(()=>{const a="+counts+",b=("+byFile+")(data.find(g=>g.name==='CLANNAD'));return Object.keys(a).length>=22&&Object.keys(a).every(k=>JSON.stringify(a[k])===JSON.stringify(b[k]))})()")=="true")
+    val episodes=(1..12).map{dev.cxr.duo.SharedShelf.Episode("第 "+it+" 话","id"+it,"unused")}
+    val titles=org.json.JSONArray(js("['CLANNAD',...data.filter(g=>g.pic&&g.name!=='CLANNAD').slice(0,7).map(g=>g.name)]"))
+    guest.replaceShelf((0 until titles.length()).map{dev.cxr.duo.SharedShelf.Series(titles.getString(it),episodes,anilist=if(it==0)2167 else 0)})
+    js("navigateTab(7)")
+    waitFor("!d.open && !!document.querySelector('#peerCards .card')")
+    check(js("document.querySelector('#peerCards').scrollHeight<=document.querySelector('#peerCards').clientHeight+2")=="true")
+    snap("peer-grid")
+    js("peerPick(0)")
+    waitFor("!d.open && peerView.group===0 && peerView.anilist===2167")
+    snap("peer-episodes")
+    for(mode in 0..1){
+     js("peerCredits("+mode+")")
+     waitFor("d.open && !!document.getElementById('credits') && castTrail[0].id===2167")
+     waitFor("document.querySelectorAll('#creditRows .creditCard').length>0")
+     js("castBack()")
+     waitFor("!d.open && peerView.group===0")
+    }
+    js("peerBack()")
+    waitFor("!d.open && peerView.group===-1 && !!document.querySelector('#peerCards .card')")
    }finally{inst.runOnMainSync{host?.finish()};Thread.sleep(700);guest.close();room.close()}
  }
 }

@@ -29,14 +29,30 @@ internal class LibraryMover {
     var location by mutableStateOf(LibraryLocation())
         private set
     var automaticPitch=0f
-    fun reset(){location=LibraryLocation()}
+    private var origin:LibraryLocation?=null
+    private var elevation=0f
+    var held by mutableStateOf(false)
+        private set
+    internal var inputView:android.view.View?=null
+    fun reset(){end();location=LibraryLocation()}
     fun depth(delta:Float){
-        location=location.copy(radius=(location.radius+delta).coerceIn(1.2f,2.7f))
+        if(!held)location=location.copy(radius=(location.radius+delta).coerceIn(1.2f,2.7f))
     }
-    fun move(dx:Float,dy:Float){
-        if(!dx.isFinite()||!dy.isFinite()||dx==0f&&dy==0f)return
-        val p=location
-        val elevation=p.pitch?:automaticPitch
+    fun begin(){
+        origin=location
+        elevation=location.pitch?:automaticPitch
+        held=true
+    }
+    fun end(cancel:Boolean=false){
+        if(cancel)origin?.let{location=it}
+        origin=null
+        held=false
+    }
+    // Total displacement from the stationary capture plane, never an
+    // incremental displacement reported by the moving video library.
+    fun drag(dx:Float,dy:Float){
+        val p=origin?:return
+        if(!dx.isFinite()||!dy.isFinite())return
         val yaw=p.yaw-atan2(dx,p.radius*cos(elevation))
         val pitch=elevation-atan2(dy,p.radius)
         location=p.copy(yaw=yaw.coerceIn(-1.74f,1.74f),pitch=pitch.coerceIn(-1f,1f))
@@ -53,7 +69,7 @@ internal fun FloatingLibrary(side:LibraryWindow,mover:LibraryMover){
 }
 @Composable
 private fun LibraryGrip(mover:LibraryMover){
-    var held by remember { mutableStateOf(false) }
+    val held=mover.held
     val pill=RoundedCornerShape(32.dp)
     @Composable fun button(text:String,label:String,action:()->Unit){
         Box(Modifier.height(36.dp).width(if(text.length>1)76.dp else 54.dp)
@@ -67,21 +83,38 @@ private fun LibraryGrip(mover:LibraryMover){
         button("+","拉近选片窗口"){mover.depth(-.15f)}
         Box(Modifier.size(302.dp,36.dp).clip(pill)
             .background(if(held)Color(0xff613b50) else Color(0xed272530))
-            .semantics{contentDescription="按住拖动选片窗口"}
-            .pointerInput(mover){
-                val meters=1.4f/1000.dp.toPx()
-                try{
-                    detectDragGestures(onDragStart={held=true},onDragEnd={held=false},onDragCancel={held=false}){change,delta->
-                        change.consume()
-                        mover.move(delta.x*meters,delta.y*meters)
-                    }
-                }finally{held=false}
-            },contentAlignment=Alignment.Center){
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
-                Box(Modifier.size(117.dp,6.dp).clip(pill).background(if(held)Color(0xffffb0c9) else Color.White))
-                BasicText(if(held)"松开放置" else "拖动窗口",style=TextStyle(color=Color.White,fontSize=17.sp))
-            }
+            ,contentAlignment=Alignment.Center){
+            Box(Modifier.size(if(held)152.dp else 126.dp,6.dp).clip(pill)
+                .background(if(held)Color(0xffffb0c9) else Color.White))
         }
         button("复位","恢复选片窗口默认位置"){mover.reset()}
     }
+}
+
+// Only the small grip intercepts input. Never move its coordinate system
+// between pointer down and release. The visible bar lives on the panel.
+@Composable
+internal fun LibraryCapture(mover:LibraryMover){
+    val view=androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view,mover){
+        mover.inputView=view
+        onDispose{mover.inputView=null;mover.end()}
+    }
+    Box(Modifier.size(302.dp,36.dp).background(Color(0x01000000))
+        .semantics{contentDescription="按住拖动选片窗口"}
+        .pointerInput(mover){
+            val meters=1.4f/1000.dp.toPx()
+            var x=0f;var y=0f
+            try{
+                detectDragGestures(
+                    onDragStart={x=0f;y=0f;mover.begin()},
+                    onDragEnd={mover.end()},
+                    onDragCancel={mover.end(true)}
+                ){change,delta->
+                    change.consume()
+                    x+=delta.x*meters;y+=delta.y*meters
+                    mover.drag(x,y)
+                }
+            }finally{mover.end(true)}
+        })
 }

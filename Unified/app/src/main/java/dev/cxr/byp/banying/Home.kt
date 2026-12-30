@@ -166,7 +166,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
     }
     @Volatile private var catalog:Map<String,Long> = emptyMap()
     private var staging=""
-    private class StagedSeries(val title:String,val downloaded:Long,val deprioritize:Boolean){
+    private class StagedSeries(val title:String,val downloaded:Long,val deprioritize:Boolean,val anilist:Int){
         val episodes=mutableListOf<SharedShelf.Episode>()
     }
     private val staged=linkedMapOf<Int,StagedSeries>()
@@ -300,7 +300,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                             require(staging.isNotBlank() && staging==arg("key"))
                             if(arg("mode")=="finish"){
                                 check(staged.isNotEmpty())
-                                peer.replaceShelf(staged.values.map{SharedShelf.Series(it.title,it.episodes.toList(),it.downloaded,it.deprioritize)})
+                                peer.replaceShelf(staged.values.map{SharedShelf.Series(it.title,it.episodes.toList(),it.downloaded,it.deprioritize,it.anilist)})
                                 staged.clear();staging=""
                             }else{
                                 val rows=JSONArray(arg("rows"))
@@ -316,7 +316,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                                         size>0 && link.stream?.isClosed==false->"stream/$id/$size"
                                         else->continue
                                     }
-                                    val group=staged.getOrPut(row.getInt(0)){StagedSeries(row.getString(1).take(96),row.optLong(6,0L),row.optBoolean(7,false))}
+                                    val group=staged.getOrPut(row.getInt(0)){StagedSeries(row.getString(1).take(96),row.optLong(6,0L),row.optBoolean(7,false),row.optInt(8,0))}
                                     group.episodes.add(SharedShelf.Episode(row.getString(2).take(96),id,
                                         "content://dev.cxr.byp.banying.progress/$source",row.optString(5).takeIf{it.matches(Regex("[a-fA-F0-9]{32,40}"))}.orEmpty()))
                                 }

@@ -78,6 +78,7 @@ fun Cinema() {
     var hall by remember { mutableStateOf<Hall?>(null) }
     var aspect by remember { mutableFloatStateOf(16f/9f) }
     var sideOpen by remember { mutableStateOf(true) }
+    var gripEntity by remember { mutableStateOf<Entity?>(null) }
     var sideEntity by remember { mutableStateOf<Entity?>(null) }
     val side=remember(host){dev.cxr.byp.banying.LibraryWindow(host,null,{v->host.onFile?.invoke(v)}){sideOpen=false}}
     DisposableEffect(side){
@@ -239,21 +240,36 @@ fun Cinema() {
     var hallAnchor by remember { mutableStateOf<Entity?>(null) }
     var offset by remember { mutableFloatStateOf(1f) }
     var headPitch by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(sideOpen,sideEntity,sideWidth,base,offset){
+    LaunchedEffect(sideOpen,sideEntity,gripEntity,sideWidth,base,offset){
         val panel=sideEntity ?: return@LaunchedEffect
-        if(!sideOpen || base==null){panel.enabled=false;return@LaunchedEffect}
+        val grip=gripEntity?:return@LaunchedEffect
+        if(!sideOpen || base==null){
+            side.mover.end()
+            grip.enabled=false;panel.enabled=false
+            return@LaunchedEffect
+        }
+        val input=checkNotNull(grip.components[TransformComponent::class.java])
         val tr=checkNotNull(panel.components[TransformComponent::class.java])
         fun place(){
             val facing=dev.cxr.arc.libraryRotation(headPitch,offset,tilt,shift.y,side.mover)
             tr.setPosition(dev.cxr.arc.libraryPosition(facing,side.mover.location.radius))
             tr.setQuaternion(facing)
-            tr.setScaleVector(Vector3(1.40f/sideWidth))
+            if(!side.mover.held){
+                // Grip centre relative to the 1000 x 720 dp library attachment.
+                input.setPosition(facing.rotateVector(Vector3(.0287f,-.476f,.012f-side.mover.location.radius)))
+                input.setQuaternion(facing)
+            }
         }
+        tr.setScaleVector(Vector3(1.40f/sideWidth))
+        input.setScaleVector(Vector3(1.40f/sideWidth))
         place()
+        grip.enabled=true
         panel.enabled=true
         // AttachmentPanel can update its transform once during initial layout.
         launch{delay(350);place()}
-        snapshotFlow{Triple(tilt,shift.y,side.mover.location)}.collect{place()}
+        snapshotFlow{Triple(tilt,shift.y,side.mover.location to side.mover.held)}.collect{
+            withFrameNanos{place()}
+        }
     }
     fun rotateBy(degrees:Int){
         val q=base ?: return
@@ -661,6 +677,7 @@ fun Cinema() {
         }
     }
     SpatialView(modifier=screenInput,attachments={
+        AttachmentPanel("libraryCapture") { dev.cxr.arc.LibraryCapture(side.mover) }
         AttachmentPanel("library") {
             dev.cxr.arc.FloatingLibrary(side,side.mover)
         }
@@ -712,6 +729,11 @@ fun Cinema() {
             collisionShape=listOf(ShapeResource.createBox(Vector3(5.8f,3.6f,.01f))),
             physicsMaterial=PhysicsMaterialResource())
         group.addChild(hit)
+        panels.entity("libraryCapture")?.let {
+            it.enabled=false
+            levelRoom.addChild(it)
+            gripEntity=it
+        }
         panels.entity("library")?.let {
             it.enabled=false
             levelRoom.addChild(it)

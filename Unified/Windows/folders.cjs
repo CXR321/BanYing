@@ -152,13 +152,27 @@ function episode(stem){
  if(!title||/creditless|promotionclip|trailer|bonus|特典/.test(title))return ''
  return [title,Number(m[2]||0),/^(e|ep|第)?$/.test(m[3]||'')?'ep':m[3],+m[4]].join('|')
 }
+function episodeRank(a,b){
+ const left=episode(a),right=episode(b)
+ if(!left||!right)return 0
+ if(left===right)return 50
+ // A single romanization typo is safe only with a long, otherwise identical
+ // series name and the same season, episode kind and number.
+ const [x,...u]=left.split('|'),[y,...v]=right.split('|')
+ if(u.join('|')!==v.join('|')||x.length<10||x.length!==y.length)return 0
+ let differences=0
+ for(let i=0;i<x.length;i++)if(x[i]!==y[i]){
+  if(!/^[a-z]{2}$/.test(x[i]+y[i])||++differences>1)return 0
+ }
+ return 40
+}
 function subScore(movie,name){
  const a=movie.normalize('NFKC').toLowerCase(),b=name.replace(subExt,'').normalize('NFKC').toLowerCase()
  const ma=movieStem(a),mb=movieStem(b)
  if(ma&&mb&&ma.key!==mb.key)return 0
- const rank=a===b?100:b.startsWith(a+'.')?80:ma&&mb?65:episode(a)&&episode(a)===episode(b)?50:0
+ const rank=a===b?100:b.startsWith(a+'.')?80:ma&&mb?65:episodeRank(a,b)
  if(!rank)return 0
- const lang=/chs|zh[-_.]?(?:hans|cn|sg)|简体|简中/.test(b)?5:/cht|zh[-_.]?(?:hant|tw|hk)|繁体|繁中/.test(b)?3:0
+ const lang=/(?:^|[._ -])sc$|chs|zh[-_.]?(?:hans|cn|sg)|简体|简中/.test(b)?5:/(?:^|[._ -])tc$|cht|zh[-_.]?(?:hant|tw|hk)|繁体|繁中/.test(b)?3:0
  return rank+lang+(/(?:^|[._ -])default(?:[._ -]|$)/.test(b)?1:0)
 }
 function tracks(roots,x){
@@ -176,7 +190,8 @@ function tracks(roots,x){
  // A movie with one adjacent track often has a translated subtitle name.
  if(out.length===1&&!out[0].score&&!movieStem(out[0].name.replace(subExt,''))&&
     !(episode(movie)&&episode(out[0].name.replace(subExt,'')))&&fs.readdirSync(dir,{withFileTypes:true}).filter(e=>e.isFile()&&formats.test(e.name)).length===1)out[0].score=1
- return out.filter(t=>t.score||!episode(movie)||!episode(t.name.replace(subExt,""))||episode(movie)===episode(t.name.replace(subExt,""))).sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'zh',{numeric:true}))
+ // Keep every authorized sidecar selectable even when automatic matching fails.
+ return out.sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'zh',{numeric:true}))
 }
 function subtitles(roots,x,pick){
  const all=tracks(roots,x)
