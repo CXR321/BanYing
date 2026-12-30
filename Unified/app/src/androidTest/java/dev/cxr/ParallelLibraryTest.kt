@@ -27,6 +27,11 @@ class ParallelLibraryTest {
      error(s+" "+js("document.querySelector('dialog')?.innerText.slice(0,140)"))
    }
     waitFor("typeof cache!=='undefined' && online && hasBanying && cache.some(x=>x.banying?.anilist===2167)")
+    if(js("shareEnabled")=="true"){
+      waitFor("shelfCount>0 && shelfOnline && !shelfBusy")
+      check(room.shelf.current.series.isNotEmpty())
+      android.util.Log.i("ParallelLib","auto shared="+room.shelf.current.series.size)
+    }else check(room.shelf.current.series.isEmpty())
     js("navigateTab(6)")
     waitFor("independentMode && data.some(g=>g.eps[0].anilist===2167)")
     fun snap(tag:String){

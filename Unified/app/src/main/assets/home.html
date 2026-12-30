@@ -127,17 +127,30 @@ function episodeGroups(g,local=false,preferred=-1){
   return t
  })
 }
-function progress(g){
+function seriesProgress(g){
  const x=g.eps[0],episodes=g.episodes||episodeGroups(g)
  const regular=episodes.filter(t=>!g.eps[t.index].special)
  const total=Math.max(Number(x.episodeTotal)||0,regular.length)
  if(x.plain&&!x.episodeNo&&!x.imported||!x.id||!total||!x.episodeTotal&&!(x.eid>0)&&!regular.some(t=>episodeKey(g.eps[t.index]).startsWith('regular:')))
-  return g.eps.length>1?g.eps.length+' 个文件':x.num?'头显':'视频'
+  return {label:g.eps.length>1?g.eps.length+' 个文件':x.num?'头显':'视频',finished:false}
  // The desktop can have history for episodes outside the shared folders.
  const seen=regular.filter(t=>t.seen||t.headset).length
  const complete=regular.length>=total&&regular.every(t=>t.versions.some(j=>typeof g.eps[j].desktopSeen==='boolean'))
  const count=complete?seen:Math.max(seen,Number(x.watched)||0)
- return Math.min(count,total)+'/'+total+(count>=total?' ✓':'')
+ // Available files alone cannot establish the full length of a season.
+ return {label:Math.min(count,total)+'/'+total+(count>=total?' ✓':''),finished:count>=total&&Number(x.episodeTotal)>0,
+  // Treat a single retained episode as a sorting hint only, never as watch history.
+  singleKept:Number(x.episodeTotal)>1&&(regular.length===1||episodes.length===1)}
+}
+function progress(g){return seriesProgress(g).label}
+function unfinishedFirst(ids){
+ const active=[],done=[]
+ for(const id of ids){
+  const {finished,singleKept}=seriesProgress(data[id])
+  const bucket=finished||singleKept?done:active
+  bucket.push(id)
+ }
+ return active.concat(done)
 }
 function nextEpisodes(g,n,local){
  const groups=episodeGroups(g,local,n)
@@ -179,10 +192,23 @@ function sameCredit(x,b){
 // A desktop season may include watched episodes outside the shared folders.
 // Only use that summary when the two catalogs map the same season one-to-one.
 function sharedTotals(rows){
- const works=new Map(),owners=new Map()
+ const works=new Map(),owners=new Map(),placeholders=new Map(),targets=new Map()
  for(const x of rows){
   const b=x.banying
-  if(!b||mappedSpecial(x,b)||!b.episodeNo||!(x.eid>0||x.externalEpisode>0))continue
+  if(!b||!(x.eid>0||x.externalEpisode>0))continue
+  // A season can survive as only episode zero or an extra. Transfer its
+  // series summary, never the watched flag of the remaining individual file.
+  const source=String(x.aid)
+  if(!targets.has(source))targets.set(source,b.aid)
+  else if(targets.get(source)!==b.aid)targets.set(source,null)
+  if(x.special||mappedSpecial(x,b)||!b.episodeNo){
+   const same=+x.anilist>0&&+b.anilist>0?+x.anilist===+b.anilist:
+    !!x.title&&normalize(x.title)===normalize(b.title)
+   const prior=placeholders.get(b.aid)
+   if(!same||!(x.episodeTotal>0)||prior===null||prior&&prior.aid!==source)placeholders.set(b.aid,null)
+   else placeholders.set(b.aid,{aid:source,episodeTotal:+x.episodeTotal,watched:+x.watched||0})
+   continue
+  }
   const k=b.aid,aid=String(x.aid),ep=String(x.externalEpisode||x.eid)
   if(!works.has(k))works.set(k,{aid,episodeTotal:+x.episodeTotal,watched:+x.watched||0,valid:true,files:new Map(),numbers:new Map()})
   const g=works.get(k)
@@ -193,7 +219,10 @@ function sharedTotals(rows){
      g.numbers.has(b.episodeNo)&&g.numbers.get(b.episodeNo)!==ep)g.valid=false
   g.files.set(ep,b.episodeNo);g.numbers.set(b.episodeNo,ep)
  }
- for(const [k,g] of works)if(!g.valid||g.numbers.size>g.episodeTotal||owners.get(g.aid)!==k)works.delete(k)
+ for(const [k,g] of placeholders){
+  if(g&&!works.has(k)&&targets.get(g.aid)===k)works.set(k,{...g,valid:true,numbers:new Map()})
+ }
+ for(const [k,g] of works)if(!g.valid||g.numbers.size>g.episodeTotal||owners.has(g.aid)&&owners.get(g.aid)!==k)works.delete(k)
  return works
 }
 function banyingFile(x){
@@ -203,7 +232,7 @@ function banyingFile(x){
  return {id:x.id,name:x.name,filename:x.filename,folder:x.folder,size:x.size,downloaded:x.downloaded,added:x.added,
   played:x.played,last:x.last,sec:x.sec,pos:x.pos,duration:x.duration,source:x.source,dm:x.dm,
   fileCompleted:x.fileCompleted,desktopSeen:aligned?x.desktopSeen:undefined,seenAt:aligned?x.seenAt:undefined,headsetSeen:aligned&&x.headsetSeen,
-  banyingView:true,aid:'banying:'+b.aid,title:b.title,original:b.original||b.title,aliases:b.aliases,seriesYear:b.seriesYear,
+  banyingView:true,episodeTotal:b.episodeTotal,aid:'banying:'+b.aid,title:b.title,original:b.original||b.title,aliases:b.aliases,seriesYear:b.seriesYear,
   pic:b.pic,anilist:b.anilist,air:b.air,ep:special&&!b.special?x.ep:b.ep,episodeNo:special?undefined:b.episodeNo,fileEpisode:b.fileEpisode,special,specialKey:b.specialKey||(special&&x.eid>0?'bonus:'+x.eid:undefined)}
 }
 function selectLibrary(){
@@ -301,6 +330,7 @@ async function refresh(force=false){
   checking=!connected&&paired&&(linked||Date.now()-firstCheck<10000)
 
   if(prior!==checking)changed=true
+  if(picking&&d.open&&connected&&rebuild)autoShelf(buildLibrary(local.files,false),true)
   if(d.open){
    changed=true
    if(connected&&!online){online=true;draw();if($('query')){group(local.files);find($('query').value)}}
@@ -308,6 +338,7 @@ async function refresh(force=false){
   }
   if(online!==connected||lastFiles!==files||rebuild||changed||tab===4&&jobChange){
    online=connected;lastFiles=files;group(local.files);changed=false
+   if(picking)autoShelf(originalLibrary,connected)
   }
  }catch(e){stamp='';changed=true;console.error('refresh',e.name);note('暂时无法读取片库，请重试')}finally{busy=false}
 }
@@ -328,6 +359,13 @@ function back(){if(d.open&&$("credits"))castBack();else if(d.open&&$('peerCards'
 function playLabel(x){return picking?(hasFilm?'更换投屏':'投到放映室'):side?'投到银幕':x.sec?'进影院继续看':'进影院播放'}
 function src(x){return x.num?'头显原片':online?'电脑串流':checking?'正在同步':'电脑离线'}
 let newest=localStorage.getItem('downloadOrder')==='1'
+let finishedLast=localStorage.getItem('finishedLast')==='1'
+function toggleFinishedLast(){
+ finishedLast=!finishedLast
+ localStorage.setItem('finishedLast',finishedLast?'1':'0')
+ draw()
+}
+function finishedBtn(){return btn(finishedLast?'看完置后 ✓':'看完置后','toggleFinishedLast()','down',finishedLast?'pill primary':'pill')}
 function toggleOrder(){newest=!newest;localStorage.setItem('downloadOrder',newest?'1':'0');pcLimit=70;draw()}
 function orderBtn(){return btn(newest?'最近下载 ✓':'最近下载','toggleOrder()','down',newest?'pill primary':'pill')}
 function card(i,wide=false){
@@ -444,6 +482,7 @@ function draw(){
  let ids=data.map((a,i)=>i).filter(i=>tab===2?data[i].eps.some(x=>x.num):tab===3?favorites.has(data[i].key):true)
  if(tab===1)ids.sort((i,j)=>data[j].libraryLast-data[i].libraryLast||data[j].added-data[i].added||data[i].name.localeCompare(data[j].name,'zh'))
  if(newest&&tab<2)ids.sort((i,j)=>data[j].downloaded-data[i].downloaded)
+ if(finishedLast&&tab<2)ids=unfinishedFirst(ids)
  let recent=ids.filter(i=>{const a=data[i],x=a.eps[a.sel];return x.sec>0&&x.sec<x.duration})
  let featured=[...new Set([...recent,...ids.filter(i=>data[i].pic),...ids])].slice(0,4)
  let i=featured[h]??featured[0],a=data[i],x=a?.eps[a.sel]
@@ -462,7 +501,7 @@ function draw(){
  (!online&&paired&&!checking?'<div class="row strip"><div class="grow"><b>电脑离线</b><small>显示上次片库，已保存的视频仍可观看。</small></div>'+btn('重新连接','devices()','pc','pill')+'</div>':'')+
  (!tab&&a?'<div class="hero" style="margin-top:'+(picking||!online?20:0)+'px"><div class="art" style="background-image:url('+a.pic+')"></div><div class="copy"><div class="tag">'+(picking?'从我的片库选片':x.sec?'继续上次观看':'我的片库')+'</div><h1>'+title(i)+'</h1><p>'+esc(x.ep||'正片')+'　·　'+src(x)+'</p><div class="actions">'+btn(playLabel(x),'play('+i+','+a.sel+')','play','btn primary')+btn('详情','detail('+i+')')+'</div></div><div class="dots">'+featured.map((_,j)=>'<button aria-label="推荐 '+(j+1)+'" class="'+(j===h?'sel':'')+'" onclick="h='+j+';draw()"></button>').join('')+'</div></div>':'')+
  (!tab&&recent.some(k=>k!==i)?'<section><div class="top"><h2>继续观看</h2>'+btn('观看记录','historyList()','list','ghost')+'</div><div class="rail">'+recent.filter(k=>k!==i).slice(0,4).map(k=>card(k,true)).join('')+'</div></section>':'')+
- '<section><div class="top"><h2>'+(newest&&tab<2?'最近下载':tab?['','最近播放优先','头显文件','我的收藏','','季度番表'][tab]:'我的片库')+'　<small>'+ids.length+' 部</small></h2><div class="row">'+(tab<2?orderBtn():'')+(tab===5?btn('最近播放优先','navigateTab('+(independentMode?6:1)+')','list','pill'):tab<2?btn('季度番表','navigateTab(5)','list','pill'):'')+btn('打开头显文件','pick()','file','pill')+'</div></div>'+
+ '<section><div class="top"><h2>'+(newest&&tab<2?'最近下载':tab?['','最近播放优先','头显文件','我的收藏','','季度番表'][tab]:'我的片库')+'　<small>'+ids.length+' 部</small></h2><div class="row">'+(tab<2?finishedBtn()+orderBtn():'')+(tab===5?btn('最近播放优先','navigateTab('+(independentMode?6:1)+')','list','pill'):tab<2?btn('季度番表','navigateTab(5)','list','pill'):'')+btn('打开头显文件','pick()','file','pill')+'</div></div>'+
  (tab===5&&ids.length?seasonGrid(ids):ids.length?'<div class="grid" id="libraryGrid">'+ids.slice(0,gridLimit).map(k=>card(k)).join('')+'</div>':'<div class="empty"><h2>'+(tab===3?'暂无可用收藏':'还没有本地影片')+'</h2><p>从头显打开视频，或让朋友选片给你看。</p>'+btn('打开视频','pick()','file','btn primary')+(side?'':btn('加入房间','join()','friends'))+'</div>')+'</section></main>'
  fillGrid(ids)
 }
@@ -715,8 +754,8 @@ function showPeer(v,total,share){
  const {page,group,filter,rows,label}=v,library=group<0
  const nav=(page?btn('上一页','peerPage(-1)','','pill'):'')+'<small>'+(total?page+1:0)+' / '+Math.ceil(total/16)+'</small>'+(total>(page+1)*16?btn('下一页','peerPage(1)','','pill'):'')
  const actions=library?'<input id="peerFilter" maxlength="50" placeholder="搜索对方番剧">'+btn('搜索','peerSearch()','','pill')+btn('全部','peerLibrary()','','pill'):btn('返回片库','peerBack()','back','pill')
- const content=rows.length?rows.map(library?peerTile:peerEpisode).join(''):filter?'没有匹配的番剧':'对方尚未开启共享。'+btn('刷新','peerLibrary()','','pill')
- modal(library?'对方片库 · '+total+' 部':esc(label)+' · '+total+' 集','<div id="peerShelf"><div class="peerTools">'+actions+'<i></i>'+nav+'</div><div id="peerCards" class="'+(library?'grid':'episodeGrid')+'">'+content+'</div>'+(library?'<div class="peerTools peerFoot">'+share+'<small>仅本房间 · 对方可点播已识别番剧</small></div>':'')+'</div>')
+ const content=rows.length?rows.map(library?peerTile:peerEpisode).join(''):filter?'没有匹配的番剧':'对方片库尚未就绪或已关闭共享。'+btn('刷新','peerLibrary()','','pill')
+ modal(library?'对方片库 · '+total+' 部':esc(label)+' · '+total+' 集','<div id="peerShelf"><div class="peerTools">'+actions+'<i></i>'+nav+'</div><div id="peerCards" class="'+(library?'grid':'episodeGrid')+'">'+content+'</div>'+(library?'<div class="peerTools peerFoot"><span id="myShelf">'+share+'</span><i></i>'+peerOrders()+'</div>':'')+'</div>')
  if(library){
   $('peerFilter').value=filter
   $('peerFilter').onkeydown=e=>{if(e.key==='Enter')peerSearch()}
@@ -726,6 +765,30 @@ function showPeer(v,total,share){
 }
 
 let peerView,peerEpoch=0
+let shareEnabled=localStorage.getItem('autoShelf')!=='0',shelfCount=0,shelfOnline=false,shelfBusy=false,shelfRun=0
+function rememberShelf(on){
+ shareEnabled=on
+ localStorage.setItem('autoShelf',on?'1':'0')
+}
+function autoShelf(library,connected){
+ if(!picking||!shareEnabled||shelfBusy||shelfCount&&(!connected||shelfOnline))return
+ if(!library.some(g=>/^\d+$/.test(g.key)&&(connected||g.eps.some(e=>e.num))))return
+ publishTitles(true,true,library,connected)
+}
+function peerOrder(download){
+ if(download)toggleOrder();else toggleFinishedLast()
+ peerLibrary(0,-1,'','',peerView.filter)
+}
+function peerOrders(){
+ return btn(finishedLast?'看完置后 ✓':'看完置后','peerOrder(false)','','pill'+(finishedLast?' primary':''))+
+  btn(newest?'最近下载 ✓':'最近下载','peerOrder(true)','','pill'+(newest?' primary':''))
+}
+function myShelfButtons(){
+ if(shelfBusy)return btn('正在共享 · 停止','publishTitles(false)','','pill')
+ if(shelfCount)return btn('停止共享 · '+shelfCount+' 部','publishTitles(false)','','pill')+btn('更新共享','publishTitles(true)','','pill')
+ return shareEnabled?btn('关闭自动共享','publishTitles(false)','','pill')+btn('更新共享','publishTitles(true)','','pill'):btn('开启共享','publishTitles(true)','','pill primary')
+}
+
 async function peerRequest(params,epoch){
  const start=await api('peer',params)
  for(let n=0;n<(params.mode==='play'?120:24);n++){
@@ -744,12 +807,13 @@ async function peerLibrary(page=0,group=-1,version='',label='',filter='',scroll=
  modal('双方片库','<p id="waitingPeer">正在获取对方片库…</p>')
  const state=await api('peer').catch(()=>null)
  if(epoch!==peerEpoch||!d.open)return
- const show=state?.sharing?btn('停止共享 · '+state.sharing+' 部','publishTitles(false)','','pill')+btn('更新共享','publishTitles(true)','','pill'):btn('允许对方选片投屏','publishTitles(true)','','pill primary')
+ if(state)shelfCount=state.sharing
+ const show=myShelfButtons()
  const intro=show+'<p>共享后，对方可直接投屏你已识别的番剧。仅限本房间，不分享文件路径和观看记录。</p>'
  const retry=btn('刷新片库','peerLibrary()')
  modal('双方片库',intro+'<p>正在获取对方片库…</p>')
  try{
-  const result=await peerRequest({mode:'ask',group,version,page,filter},epoch)
+  const result=await peerRequest({mode:'ask',group,version,page,filter,newest:+newest,finishedLast:+finishedLast},epoch)
   if(!result)return
   if(result.error){modal('双方片库',intro+esc(result.error)+retry);return}
   if(!Array.isArray(result.rows)||!Number.isSafeInteger(result.total)||result.total<0||result.total>80000)throw Error()
@@ -779,30 +843,49 @@ async function peerPlay(i,base){
   modal('无法投屏','<p>'+esc(r.error)+'</p>'+btn('刷新片库','peerLibrary()'))
  }catch{if(epoch===peerEpoch&&d.open&&generation===base)modal('等待超时','<p>对方尚未回应，请检查连接。</p>'+btn('返回片库','peerLibrary()'))}
 }
-async function publishTitles(on){
- ++peerEpoch
- modal('双方片库','<p>正在更新共享…</p>')
+async function publishTitles(on,quiet=false,library=originalLibrary,connected=online){
+ const run=++shelfRun,epoch=quiet?peerEpoch:++peerEpoch
+ if(!quiet){
+  rememberShelf(on)
+  modal('双方片库','<p>正在更新共享…</p>')
+ }
+ shelfBusy=true
+ updateRoomBar()
  try{
-  if(!on)await api('peer',{mode:'stop'})
-  else{
+  if(!on){
+   await api('peer',{mode:'stop'})
+   shelfCount=0;shelfOnline=false
+  }else{
    const {token:key}=await api('peer',{mode:'begin'})
    let batch=[]
-   async function flush(){if(batch.length){await api('peer',{mode:'append',key,rows:JSON.stringify(batch)});batch=[]}}
-   for(const [i,g] of originalLibrary.entries()){
+   async function flush(){if(run!==shelfRun)throw Error();if(batch.length){await api('peer',{mode:'append',key,rows:JSON.stringify(batch)});batch=[]}}
+   for(const [i,g] of library.entries()){
     if(!/^\d+$/.test(g.key))continue
+    const {finished,singleKept}=seriesProgress(g)
     for(const [n,t] of episodeGroups(g).entries()){
      const e=g.eps[t.index]
      if(!e.id)continue
      const label=e.ep&&e.ep!==e.name&&!/[\\/]/.test(e.ep)?e.ep:'第 '+(n+1)+' 集'
-     batch.push([i,g.name.slice(0,96),label.slice(0,96),e.id,e.num||0,g.pic?.slice(5)||''])
+     batch.push([i,g.name.slice(0,96),label.slice(0,96),e.id,e.num||0,g.pic?.slice(5)||'',g.downloaded||0,!!(finished||singleKept)])
      if(batch.length>=24)await flush()
     }
    }
    await flush()
-   await api('peer',{mode:'finish',key})
+   if(run!==shelfRun)return
+   const result=await api('peer',{mode:'finish',key})
+   if(run!==shelfRun)return
+   shelfCount=result.sharing;shelfOnline=connected
   }
-  if(d.open)peerLibrary()
- }catch{if(d.open)modal('共享失败','<p>请检查电脑连接和已识别的番剧。</p>'+btn('返回','peerLibrary()'))}
+  if(!quiet&&epoch===peerEpoch&&d.open)peerLibrary()
+ }catch{
+  if(!quiet&&epoch===peerEpoch&&d.open)modal('共享失败','<p>请检查电脑连接和已识别的番剧。</p>'+btn('返回','peerLibrary()'))
+ }finally{
+  if(run===shelfRun){
+   shelfBusy=false;updateRoomBar()
+   if($('myShelf'))$('myShelf').innerHTML=myShelfButtons()
+   if(on&&!connected&&online)autoShelf(originalLibrary,true)
+  }
+ }
 }
 let castSession=0,castOrigin,castTrail=[]
 const castName=n=>n?.native||n?.full||n?.romaji||'未知'
@@ -1021,7 +1104,7 @@ async function castRender(){
 }
 
 function roomBar(){
- return '<div id="roomBar" class="row strip" style="flex-wrap:wrap"><div class="grow"><b>双人放映室　2 / 2 · '+(host?'房主':'访客')+'</b><small>'+(busySharing?'正在准备投屏…':hasFilm?'正在放映 · 浏览片库不会打断播放':'已连接 · 可自愿共享番剧目录，双方都能投屏')+'</small></div>'+btn('双方片库','peerLibrary()','','pill')+btn('离开放映室','leaveRoom()','','pill')+'</div>'
+ return '<div id="roomBar" class="row strip" style="flex-wrap:wrap"><div class="grow"><b>双人放映室　2 / 2 · '+(host?'房主':'访客')+'</b><small>'+(shelfCount?'已共享 '+shelfCount+' 部':shelfBusy?'正在共享':shareEnabled?'等待可共享番剧':'共享已关闭')+' · '+(busySharing?'正在准备投屏…':hasFilm?'正在放映 · 浏览片库不会打断播放':'双方都能选片投屏')+'</small></div>'+btn('双方片库','peerLibrary()','','pill')+btn('离开放映室','leaveRoom()','','pill')+'</div>'
 }
 function disconnected(){d.close();modal('放映室连接已结束','<p>朋友已离开或网络连接中断。</p>'+btn('回到番映',"act('leave')",'back','btn primary'))}
 function projected(id){generation=id;hasFilm=true;busySharing=false;d.close();updateRoomBar();note('已投到放映室')}
@@ -1030,7 +1113,7 @@ function leaveRoom(){modal('离开放映室？','<p>双方的连接将结束。<
 function rooms(){
  if(window.inRoom)return act('resumeRoom')
  const pin=localStorage.fixedRoom||''
- modal('双人放映室','<p>邀请有效 1 小时，连接后可自由换片。</p>'+item('创建房间','生成随机 4 位房间码','createRoom()','plus')+item('加入朋友的房间','输入房间码或用键盘语音输入','join()','friends')+item('固定房间'+(/^\d{4}$/.test(pin)?' · '+pin:''),'双方约定同一个号码，随时建房或加入','fixedRoom()','friends')+btn('其他连接方式','advanced()','','ghost'))
+ modal('双人放映室','<p>邀请有效 1 小时，连接后可自由换片。</p>'+btn(shareEnabled?'自动共享已识别番剧 ✓':'自动共享已关闭','rememberShelf(!shareEnabled);rooms()','','pill')+'<small>开启后，房间内的朋友可以浏览并点播你的番剧。</small>'+item('创建房间','生成随机 4 位房间码','createRoom()','plus')+item('加入朋友的房间','输入房间码或用键盘语音输入','join()','friends')+item('固定房间'+(/^\d{4}$/.test(pin)?' · '+pin:''),'双方约定同一个号码，随时建房或加入','fixedRoom()','friends')+btn('其他连接方式','advanced()','','ghost'))
 }
 function createRoom(){act('create')}
 function fixedRoom(){

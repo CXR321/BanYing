@@ -166,7 +166,10 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
     }
     @Volatile private var catalog:Map<String,Long> = emptyMap()
     private var staging=""
-    private val staged=linkedMapOf<Int,Pair<String,MutableList<SharedShelf.Episode>>>()
+    private class StagedSeries(val title:String,val downloaded:Long,val deprioritize:Boolean){
+        val episodes=mutableListOf<SharedShelf.Episode>()
+    }
+    private val staged=linkedMapOf<Int,StagedSeries>()
     private val creditImage=Regex("""https://s[0-9]+\.anilist\.co/file/anilistcdn/(media/anime/cover|character)/(small|medium|large)/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)""")
     private val validId=Regex("[a-f0-9-]{36}")
     private fun reply(data:ByteArray,mime:String="application/json")=WebResourceResponse(mime,"utf-8",ByteArrayInputStream(data))
@@ -296,7 +299,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                             require(staging.isNotBlank() && staging==arg("key"))
                             if(arg("mode")=="finish"){
                                 check(staged.isNotEmpty())
-                                peer.replaceShelf(staged.values.map{SharedShelf.Series(it.first,it.second.toList())})
+                                peer.replaceShelf(staged.values.map{SharedShelf.Series(it.title,it.episodes.toList(),it.downloaded,it.deprioritize)})
                                 staged.clear();staging=""
                             }else{
                                 val rows=JSONArray(arg("rows"))
@@ -312,8 +315,8 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                                         size>0 && link.stream?.isClosed==false->"stream/$id/$size"
                                         else->continue
                                     }
-                                    val group=staged.getOrPut(row.getInt(0)){row.getString(1).take(96) to mutableListOf()}
-                                    group.second.add(SharedShelf.Episode(row.getString(2).take(96),id,
+                                    val group=staged.getOrPut(row.getInt(0)){StagedSeries(row.getString(1).take(96),row.optLong(6,0L),row.optBoolean(7,false))}
+                                    group.episodes.add(SharedShelf.Episode(row.getString(2).take(96),id,
                                         "content://dev.cxr.byp.banying.progress/$source",row.optString(5).takeIf{it.matches(Regex("[a-fA-F0-9]{32,40}"))}.orEmpty()))
                                 }
                             }
@@ -322,6 +325,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                             val play=arg("mode")=="play"
                             token=peer.queryShelf(JSONObject().put("group",arg("group").toInt())
                                 .put("version",arg("version").take(36)).put("page",arg("page").toIntOrNull()?:0)
+                                .put("newest",arg("newest")=="1").put("finishedLast",arg("finishedLast")=="1")
                                 .put("poster",arg("poster")=="1").put("filter",arg("filter").take(50)).put("play",play)
                                 .put("index",arg("index").toIntOrNull()?:-1).put("base",arg("base").toIntOrNull()?:-1))
                         }

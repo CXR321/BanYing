@@ -234,7 +234,7 @@ function build(rows){
   }
   for(const x of items){
    Object.assign(x,{aid,title,original:hit.jp||hit.en,aliases,seriesYear:hit.year||x.seriesYear,
-    air:hit.air||0,anilist:hit.id||undefined,bgm:hit.bgm||undefined,pic})
+    air:hit.air||0,episodeTotal:hit.episodes||undefined,anilist:hit.id||undefined,bgm:hit.bgm||undefined,pic})
   }
  }
  reconcile(rows)

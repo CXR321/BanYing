@@ -451,7 +451,8 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                     finally{selecting.set(false)}
                 }
             }else{
-                val page=view.page(group,q.getInt("page"),q.optString("filter").take(50))
+                val page=view.page(group,q.getInt("page"),q.optString("filter").take(50),
+                    q.optBoolean("newest"),q.optBoolean("finishedLast"))
                 val rows=org.json.JSONArray()
                 for(row in page.rows)rows.put(org.json.JSONArray().put(row.index).put(row.label).put(row.count)
                     .put(group<0 && view.series[row.index].episodes.firstOrNull()?.poster?.isNotBlank()==true))

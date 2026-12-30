@@ -4,11 +4,11 @@ const source=fs.readFileSync(path.join(__dirname,'../../app/src/main/assets/home
 function screen(rows,room=false){
  const el={addEventListener(){},close(){},classList:{add(){}}}
  const app={},res={}
- const ctx=vm.createContext({window:el,localStorage:{getItem(){}},document:{body:el,documentElement:el,getElementById:id=>({app,res,dlg:el})[id]},setInterval(){},scrollTo(){},rows,__HOST__:true,__FILM__:0,__PICK__:room,__SIDE__:room})
+ const ctx=vm.createContext({window:el,localStorage:{getItem(){},setItem(k,v){this[k]=v}},document:{body:el,documentElement:el,getElementById:id=>({app,res,dlg:el})[id]},setInterval(){},scrollTo(){},rows,__HOST__:true,__FILM__:0,__PICK__:room,__SIDE__:room})
  const run=code=>vm.runInContext(code,ctx)
  run(source)
  run('online=true;paired=true;checking=false;cache=rows;group([])')
- return {app,res,run}
+ return {app,res,run,ctx}
 }
 function row(id,number,extra={}){
  return {id,aid:'13',eid:5,name:'Show',title:'Older title',ep:'第5话',desktopSeen:true,seenAt:1500,watched:9,episodeTotal:9,anilist:123,duration:1400,dm:1,sec:0,source:'PICO',
@@ -62,4 +62,68 @@ test('split seasons do not inherit whole-series totals and bonus files stay avai
   {...row('bonus',10,{anilist:123}),eid:8,special:true,ep:'S1 番外'}])
  assert.equal(run('navigateTab(6);data.every(g=>progress(g)==="1/1 ✓")'),true)
  assert.equal(run('data.flatMap(g=>g.eps).some(x=>x.special&&x.id==="bonus")'),true)
+})
+
+for(const room of [true,false])test('finished last respects missing files, rewatches, extras and download order / room='+room,()=>{
+ const file=(id,watched,downloaded)=>({...row(id,1,{aid:id,anilist:123}),aid:id,episodeTotal:12,watched,downloaded,sec:200})
+ const rows=[file('done',12,90),file('partial',1,80),file('new',0,99),file('old',12,70),
+  {...file('new',0,99),id:'second',eid:6,ep:'第6话',banying:{aid:'new',title:'new',episodeNo:2,anilist:123}},
+  {...file('done',12,50),id:'bonus',eid:66,special:true,desktopSeen:false,seenAt:0,banying:{aid:'done',title:'done',special:true,anilist:123}}]
+ const {app,run}=screen(rows,room)
+ run('toggleOrder()')
+ for(const tab of [1,6]){
+  run('navigateTab('+tab+');toggleFinishedLast()')
+  assert.match(app.innerHTML,/看完置后 ✓/)
+  assert.equal(run("localStorage.finishedLast"),'1')
+  const keys=()=>run("Array.from(document.getElementById('app').innerHTML.split('id=\"libraryGrid\"')[1].matchAll(/detail\\((\\d+)\\)/g),m=>data[m[1]].key.replace('banying:','')).join()")
+  assert.equal(keys(),'new,done,partial,old')
+  run('toggleFinishedLast()')
+  assert.equal(keys(),'new,done,partial,old')
+ }
+})
+test('unknown length is not finished solely because the only local file was seen',()=>{
+ const {run}=screen([row('one',1)])
+ assert.equal(run('navigateTab(6);seriesProgress(data[0]).finished'),false)
+})
+
+test('a lone special keeps matching season history without marking the special seen',()=>{
+ const extra={...row('sp',0,{special:true,anilist:123}),special:true,desktopSeen:false,seenAt:0}
+ const {run}=screen([extra])
+ assert.equal(run('navigateTab(6);progress(data[0])'),'9/9 ✓')
+ assert.equal(run('data[0].episodes[0].seen'),false)
+ assert.equal(run('rows[0].banying.anilist=333;group([]);seriesProgress(data[0]).finished'),false)
+})
+
+test('one retained episode sorts last without changing history, including duplicate versions',()=>{
+ const file=(id,total)=>({...row(id,1,{aid:id,anilist:123}),aid:id,episodeTotal:total,watched:0,desktopSeen:false,seenAt:0})
+ const single=file('dropped',12)
+ const {run}=screen([single,{...single,id:'duplicate'},file('movie',1),file('unknown',0)])
+ for(const tab of [1,6]){
+  run('navigateTab('+tab+')')
+  assert.equal(run("unfinishedFirst([0,1,2]).map(i=>data[i].eps[0].id).at(-1)"),'dropped')
+  assert.equal(run("progress(data.find(g=>g.eps.length===2))"),'0/12')
+  assert.equal(run("data.some(g=>seriesProgress(g).finished)"),false)
+  assert.equal(run("data.filter(g=>seriesProgress(g).singleKept).length"),1)
+ }
+})
+
+test('room auto-share is quiet, respects opt-out and excludes unrecognized files',async()=>{
+ const {run,ctx}=screen([row('a',1),{...row('private',2),aid:'folder-hidden'}],true)
+ const calls=[]
+ Object.assign(ctx,{URLSearchParams,AbortSignal,fetch:async url=>{
+  const p=new URL(url,'https://example.invalid').searchParams
+  calls.push(p)
+  return {ok:true,json:async()=>({token:'test',sharing:1})}
+ }})
+ run('autoShelf(originalLibrary,true)')
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.deepEqual(calls.map(x=>x.get('mode')),['begin','append','finish'])
+ const rows=JSON.parse(calls[1].get('rows'))
+ assert.equal(rows.length,1)
+ assert.equal(rows[0][3],'a')
+ assert.equal(rows[0][7],true)
+ assert.equal(run('shelfCount'),1)
+ run('autoShelf(originalLibrary,true);rememberShelf(false);shelfCount=0;autoShelf(originalLibrary,true)')
+ assert.equal(run('localStorage.autoShelf'),'0')
+ assert.equal(calls.length,3)
 })
