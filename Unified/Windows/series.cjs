@@ -49,7 +49,7 @@ async function request(url,opts={}){
 function decorate(rows,online=false,notify=()=>{}){
  const groups=new Map()
  for(const x of rows){
-  if(x.imported||x.eid>0||!x.plain&&!String(x.aid).startsWith('folder-'))continue
+  if(x.localMovie||x.imported||x.eid>0||!x.plain&&!String(x.aid).startsWith('folder-'))continue
   const q=parse(path.parse(x.path).name,path.basename(path.dirname(x.path)))
   if(!q||!norm(q.title)||!q.number||!q.season)continue
   const key=[norm(q.title),q.year,q.season].join(':')

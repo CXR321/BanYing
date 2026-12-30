@@ -210,6 +210,11 @@ const server=http.createServer(async(req,res)=>{
  if(p==='/state'&&u.searchParams.has('cast'))return res.end(JSON.stringify(require('./cast.cjs')(u.searchParams)))
  if(/^\/img\/[a-f0-9]{32,40}$/i.test(p)){
  const k=p.slice(5)
+ const art=folders.movieImage(cfg.libraries||cfg.library,lib,k)
+ if(art){
+  res.setHeader('Content-Type',art[0]===137?'image/png':'image/jpeg')
+  return res.end(art)
+ }
  if(!lib.some(x=>x.pic===k||x.banying?.pic===k))return res.writeHead(404).end()
  const f=fs.existsSync('work/'+k+'.jpg')?'work/'+k+'.jpg':k.length===40?path.join(cache,'Image',k):path.join(cache,'LibraryImage',k+'.jpg')
  res.setHeader('Content-Type','image/jpeg');return res.end(fs.readFileSync(f))

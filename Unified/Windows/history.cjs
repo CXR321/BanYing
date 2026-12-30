@@ -66,7 +66,7 @@ function acknowledge(queue,result){
  Object.assign(written,next)
 }
 function merge(x){
- const {path,src,rel,stamp,...v}=x
+ const {path,src,rel,stamp,localMovie,...v}=x
  const r=records[x.id]
  // The local index may be populated by our own writeback. Only a later
  // desktop server acknowledgment is evidence for this viewing.

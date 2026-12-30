@@ -23,3 +23,35 @@ test('large ASS sidecars survive transport without lifting the size bound',t=>{
  fs.truncateSync(file,8*1024*1024+1)
  assert.equal(subtitles(root,movie,'auto').files.length,0)
 })
+
+test('4K movie with alternate 1080p subtitles, NFO and local artwork',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'banying-movie-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const put=(name,bytes='data')=>fs.writeFileSync(path.join(root,name),bytes)
+ const title='THE FURTHER MIS-ADVENTURES OF CLIFF BOOTH (2026)'
+ const stem=title+' - 2160p WEB-DL DoVi HDR10 H265 DDP 5.1 Atmos'
+ const sub=title+' - 1080p WEB-DL HDR DV H264 DDP 5.1 Atmos.default.chi.zh-cn.srt'
+ const text='1\n00:00:00,100 --> 00:00:01,000\n中文字幕\n'
+ put(stem+'.mkv')
+ put(stem+'.nfo','<movie><title><![CDATA[电影 & 测试]]></title><originaltitle>Cliff Booth</originaltitle><year>2026</year></movie>')
+ put('poster.jpg',Buffer.from('ffd8ff00','hex'))
+ put('logo.png',Buffer.from('89504e470d0a1a0a','hex'))
+ put('fanart.jpg',Buffer.from('ffd8ff01','hex'))
+ put('backdrop.jpg',Buffer.from('ffd8ff02','hex'))
+ const folders=require('../folders.cjs'),rows=await folders.collect(root,[]),x=rows[0]
+ require('../mapping.cjs').build(rows)
+ assert.equal(x.banying.title,'电影 & 测试')
+ assert.equal(x.banying.original,'Cliff Booth')
+ assert.equal(x.banying.seriesYear,2026)
+ assert.equal(folders.movieImage(root,rows,x.banying.pic).toString('hex'),'ffd8ff00')
+ assert.equal(folders.movieImage(root,rows,x.backdrop).toString('hex'),'ffd8ff02')
+ assert.equal(folders.movieImage(root,rows,x.logo).length,8)
+ put(sub.replace('2026','1999'))
+ assert.equal(subtitles(root,x,'auto').auto,'')
+ put(sub,text);put(sub.replace('chi.zh-cn','eng'));put('Other.mkv')
+ const result=subtitles(root,x,'auto')
+ assert.equal(result.name,sub)
+ assert.equal(Buffer.from(result.content,'base64').toString(),text)
+ put(stem+'.srt')
+ assert.equal(subtitles(root,x,'auto').name,stem+'.srt')
+})

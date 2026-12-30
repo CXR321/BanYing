@@ -183,12 +183,13 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
         try{
             if(path.matches(Regex("/img/[a-fA-F0-9]{32,40}"))){
                 val cache=java.io.File(cacheDir,path.substringAfterLast('/'))
-                if(cache.exists())return reply(cache.readBytes(),"image/jpeg")
+                fun image(bytes:ByteArray)=reply(bytes,if(bytes.firstOrNull()==137.toByte())"image/png" else "image/jpeg")
+                if(cache.exists())return image(cache.readBytes())
                 if(link.control==null)return bad()
                 val bytes=link.request(path,false)
                 if(bytes.isEmpty())return bad()
                 if(bytes.size<2000000)cache.writeBytes(bytes)
-                return reply(bytes,"image/jpeg")
+                return image(bytes)
             }
             if(r.requestHeaders.entries.none{it.key.equals("X-Session",true)&&it.value==nonce})return bad()
             when(path){

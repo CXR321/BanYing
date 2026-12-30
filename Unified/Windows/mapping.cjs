@@ -88,7 +88,7 @@ function reconcile(rows){
   ids.set(+x.anilist,b)
  }
  for(const x of rows){
-  if(!(x.eid>0||x.externalEpisode>0)||!x.aid||!x.title||x.special)continue
+  if(x.localMovie||!(x.eid>0||x.externalEpisode>0)||!x.aid||!x.title||x.special)continue
   const file=path.parse(x.path)
   if(extraTag.test(file.name)||extraDir.test(path.basename(file.dir))||/(\[IV\d*\]|Music Video|Dance Version|Tea Party|Mini Anime)/i.test(file.name))continue
   const number=Number(x.ep?.match(/^第\s*(\d+)\s*[话話集]/)?.[1])
@@ -142,6 +142,12 @@ function build(rows){
  for(let i=0;i<shadow.length;i++){
   const b=shadow[i],row=rows[i]
   delete row.banying
+  if(row.localMovie){
+   const m=row.localMovie
+   row.banying={aid:m.aid,title:m.title,original:m.original,aliases:row.name,seriesYear:m.year,
+    air:m.year*10000,independent:true,ep:'正片',episodeNo:1,episodeTotal:1,pic:m.art.poster?.hash||row.pic}
+   continue
+  }
   const movie=!b.independent&&filmTitle(row.path)
   delete b.path
   if(movie&&lookup(movie,1,'',true))Object.assign(b,{independent:true,searchTitle:movie,season:1,title:movie,ep:'正片',episodeNo:1})

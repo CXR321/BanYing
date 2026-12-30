@@ -368,6 +368,11 @@ function toggleFinishedLast(){
 function finishedBtn(){return btn(finishedLast?'看完置后 ✓':'看完置后','toggleFinishedLast()','down',finishedLast?'pill primary':'pill')}
 function toggleOrder(){newest=!newest;localStorage.setItem('downloadOrder',newest?'1':'0');pcLimit=70;draw()}
 function orderBtn(){return btn(newest?'最近下载 ✓':'最近下载','toggleOrder()','down',newest?'pill primary':'pill')}
+function artwork(hash){return /^[a-f0-9]{40}$/i.test(hash)?'/img/'+hash:''}
+function movieHeading(x,i){
+ const logo=artwork(x.logo)
+ return logo?'<img style="display:block;max-width:85%;max-height:84px;object-fit:contain;margin:12px 0" src="'+logo+'" alt="'+title(i)+'" onerror="this.nextElementSibling.hidden=false;this.remove()"><h1 hidden>'+title(i)+'</h1>':'<h1>'+title(i)+'</h1>'
+}
 function card(i,wide=false){
  const a=data[i],x=a.eps[a.sel],pos=x.sec/(x.duration||1)
  return '<button class="card" onclick="'+(wide?'play('+i+','+a.sel+')':'detail('+i+')')+'"><div class="pic">'+(a.pic?'<img decoding="async" loading="lazy" src="'+a.pic+'" onerror="this.remove()">':x.original?'<strong class="seriesTile">'+esc(a.name)+'</strong>':'<span class="fallback">番映</span>')+'<span>'+(wide?'剩 '+Math.max(1,Math.ceil((x.duration-x.sec)/60))+' 分钟':progress(a))+'</span><i style="width:'+Math.min(100,pos*100)+'%"></i></div><b>'+title(i)+'</b><small>'+esc([x.original&&x.original!==a.name?x.original:'',x.ep||x.name].filter(Boolean).join(' · '))+'</small></button>'
@@ -499,7 +504,7 @@ function draw(){
  if(!online&&!data.length&&tab!==3){app.innerHTML=header+localStart();return}
  app.innerHTML=header+
  (!online&&paired&&!checking?'<div class="row strip"><div class="grow"><b>电脑离线</b><small>显示上次片库，已保存的视频仍可观看。</small></div>'+btn('重新连接','devices()','pc','pill')+'</div>':'')+
- (!tab&&a?'<div class="hero" style="margin-top:'+(picking||!online?20:0)+'px"><div class="art" style="background-image:url('+a.pic+')"></div><div class="copy"><div class="tag">'+(picking?'从我的片库选片':x.sec?'继续上次观看':'我的片库')+'</div><h1>'+title(i)+'</h1><p>'+esc(x.ep||'正片')+'　·　'+src(x)+'</p><div class="actions">'+btn(playLabel(x),'play('+i+','+a.sel+')','play','btn primary')+btn('详情','detail('+i+')')+'</div></div><div class="dots">'+featured.map((_,j)=>'<button aria-label="推荐 '+(j+1)+'" class="'+(j===h?'sel':'')+'" onclick="h='+j+';draw()"></button>').join('')+'</div></div>':'')+
+ (!tab&&a?'<div class="hero" style="margin-top:'+(picking||!online?20:0)+'px"><div class="art" style="background-image:url('+(artwork(x.backdrop)||a.pic)+')"></div><div class="copy"><div class="tag">'+(picking?'从我的片库选片':x.sec?'继续上次观看':'我的片库')+'</div>'+movieHeading(x,i)+'<p>'+esc(x.ep||'正片')+'　·　'+src(x)+'</p><div class="actions">'+btn(playLabel(x),'play('+i+','+a.sel+')','play','btn primary')+btn('详情','detail('+i+')')+'</div></div><div class="dots">'+featured.map((_,j)=>'<button aria-label="推荐 '+(j+1)+'" class="'+(j===h?'sel':'')+'" onclick="h='+j+';draw()"></button>').join('')+'</div></div>':'')+
  (!tab&&recent.some(k=>k!==i)?'<section><div class="top"><h2>继续观看</h2>'+btn('观看记录','historyList()','list','ghost')+'</div><div class="rail">'+recent.filter(k=>k!==i).slice(0,4).map(k=>card(k,true)).join('')+'</div></section>':'')+
  '<section><div class="top"><h2>'+(newest&&tab<2?'最近下载':tab?['','最近播放优先','头显文件','我的收藏','','季度番表'][tab]:'我的片库')+'　<small>'+ids.length+' 部</small></h2><div class="row">'+(tab<2?finishedBtn()+orderBtn():'')+(tab===5?btn('最近播放优先','navigateTab('+(independentMode?6:1)+')','list','pill'):tab<2?btn('季度番表','navigateTab(5)','list','pill'):'')+btn('打开头显文件','pick()','file','pill')+'</div></div>'+
  (tab===5&&ids.length?seasonGrid(ids):ids.length?'<div class="grid" id="libraryGrid">'+ids.slice(0,gridLimit).map(k=>card(k)).join('')+'</div>':'<div class="empty"><h2>'+(tab===3?'暂无可用收藏':'还没有本地影片')+'</h2><p>从头显打开视频，或让朋友选片给你看。</p>'+btn('打开视频','pick()','file','btn primary')+(side?'':btn('加入房间','join()','friends'))+'</div>')+'</section></main>'

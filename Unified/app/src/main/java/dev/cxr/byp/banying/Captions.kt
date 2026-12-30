@@ -69,16 +69,26 @@ private fun localFiles(ctx:Context,video:Uri,name:String):List<Choice>{
     }
     return found.values.sortedByDescending{score(stem,it.name)}
 }
-private fun score(stem:String,name:String):Int{
+private val releaseYear=Regex("""(?i)^(.+?)[ ._-]+(?:\(|\[)?((?:19|20)\d{2})[)\]]?(?=$|[ ._-]+(?:480|576|720|1080|1440|2160|4320)[pi]\b)""")
+private fun movieKey(stem:String):String?{
+    val m=releaseYear.find(java.text.Normalizer.normalize(stem,java.text.Normalizer.Form.NFKC))?:return null
+    val title=m.groupValues[1].lowercase()
+    if(Regex("""\bs\d{1,2}e\d+|第\d+[话集]""").containsMatchIn(title))return null
+    return title.replace(Regex("""[\s._-]+"""),"")+":"+m.groupValues[2]
+}
+internal fun score(stem:String,name:String):Int{
     val sub=name.substringBeforeLast('.')
+    val a=movieKey(stem)
+    val b=movieKey(sub)
     val rank=when{
         stem.equals(sub,true)->100
         sub.startsWith("$stem.",true)->80
+        a!=null&&b!=null->if(a==b)65 else 0
         part(stem).isNotEmpty()&&part(stem)==part(sub)->50
         else->0
     }
     if(rank==0)return 0
-    return rank+when(sub.substringAfterLast('.').lowercase()){
+    return rank+(if(sub.contains(".default.",true))1 else 0)+when(sub.substringAfterLast('.').lowercase()){
         "chs","zh-cn","zh-hans","简中","简体"->5
         "cht","zh-tw","zh-hant","繁中","繁体"->3
         else->0
@@ -89,7 +99,7 @@ private fun selected(ctx:Context,uri:Uri,pick:String):JSONObject{
         return remote(ctx,uri.pathSegments[1],pick)
     val name=videoName(ctx.contentResolver,uri)
     val list=localFiles(ctx,uri,name)
-    val auto=list.firstOrNull()?.takeIf{score(name.substringBeforeLast('.'),it.name)>0 || (list.size==1 && part(name.substringBeforeLast('.')).isEmpty())}
+    val auto=list.firstOrNull()?.takeIf{score(name.substringBeforeLast('.'),it.name)>0 || (list.size==1 && movieKey(it.name.substringBeforeLast('.'))==null && part(name.substringBeforeLast('.')).isEmpty())}
     val chosen=if(pick=="auto")auto else list.find{it.id==pick}
     val result=JSONObject().put("auto",auto?.id.orEmpty()).put("files",JSONArray().apply{
         for(item in list)put(JSONObject().put("name",item.name).put("id",item.id))

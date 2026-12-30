@@ -18,7 +18,14 @@
 
 用头显浏览器下载上面的 [BanYing.apk](https://github.com/CXR321/BanYing/releases/latest/download/BanYing.apk)，下载完成后打开文件，按系统提示安装。启动「番映」即可选片。没有电脑、没有弹弹play 账号也能使用。
 
-**升级到 3.8.27**　请在头显覆盖安装 APK。使用电脑片库时请同步更新 [Windows 互联服务](https://github.com/CXR321/BanYing/releases/latest/download/BanYing-Setup-x64.exe)。在已配对的电脑上确认原有目录，点击「保存并重连」即可。插帧组件无需更新。若提示签名冲突，请勿直接卸载，以免丢失应用数据。
+**升级到 3.8.28**　请在头显覆盖安装 APK。使用电脑片库时请同步更新 [Windows 互联服务](https://github.com/CXR321/BanYing/releases/latest/download/BanYing-Setup-x64.exe)。在已配对的电脑上确认原有目录，点击「保存并重连」即可。插帧组件无需更新。若提示签名冲突，请勿直接卸载，以免丢失应用数据。
+
+## 3.8.28 电影目录与跨版本字幕
+
+- Windows 互联支持「片名 (年份) - 2160p … .mkv」电影目录。「媒体库 · 番映」可读取视频同名的电影 NFO 中的片名、原名和年份，单片目录也支持 `movie.nfo`。保留原文件，无需改名。
+- 单片目录可使用 `poster.jpg` 作为封面，首页推荐位可使用 `backdrop.jpg` 或 `fanart.jpg` 及 `logo.png`。多片目录请使用「视频文件主名-poster.jpg」等独立配图。图片支持 JPG、PNG，单张不超过 8 MiB。
+- 电脑串流和头显本地播放可按片名及年份匹配同目录的不同清晰度、编码版本的字幕。例如 2160p H265 视频可匹配 1080p H264 的 `.default.chi.zh-cn.srt`。优先匹配同名字幕，同级候选优先简体中文。头显本地字幕需要授予目录读取权限。
+- 不同剪辑版可能有时间差。此次更新不改变视频解码、HDR 显示或音频输出能力。
 
 ## 3.8.27 双人影院自动共享与片库排序
 

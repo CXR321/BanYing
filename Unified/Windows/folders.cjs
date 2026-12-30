@@ -53,6 +53,65 @@ async function collect(roots,library){
  }
  return desktopCounts(all)
 }
+// Match the work, not encoding tags. Keep the year and any episode/cut
+// identifiers before the resolution so remakes and TV episodes stay separate.
+function movieStem(stem){
+ const m=stem.normalize('NFKC').match(/^(.+?)[ ._-]+[([]?((?:19|20)\d{2})[)\]]?(?=$|[ ._-]+(?:480|576|720|1080|1440|2160|4320)[pi]\b)/i)
+ if(!m||/\bS\d{1,2}E\d+|第\d+[话集]/i.test(m[1]))return
+ const title=m[1].replace(/[._]+/g,' ').trim()
+ return {title,year:+m[2],key:title.toLowerCase().replace(/[\s-]+/g,'')+':'+m[2]}
+}
+function field(xml,name){
+ // Read scalar values only. Never resolve XML entities, URLs or file paths.
+ const raw=xml.match(new RegExp('<'+name+'\\s*>([\\s\\S]{1,1024}?)</'+name+'>','i'))?.[1]||''
+ return raw.trim().replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/,'$1').replace(/<[^>]*>/g,'')
+  .replace(/&(amp|quot|apos|lt|gt);/g,(_,k)=>({amp:'&',quot:'"',apos:"'",lt:'<',gt:'>'})[k])
+  .replace(/\s+/g,' ').trim().slice(0,180)
+}
+async function movieInfo(root,file,files,single){
+ const {dir,name}=path.parse(file),base=name.toLowerCase(),parsed=movieStem(name)
+ const find=(kind,ext)=>files.get(base+(kind?'-'+kind:'')+'.'+ext)||(single&&files.get((kind||'movie')+'.'+ext))
+ const nfo=find('','nfo')
+ if(!nfo&&(!parsed||!/(?:480|576|720|1080|1440|2160|4320)[pi]\b/i.test(name)))return
+ let xml=''
+ if(nfo){
+  const f=path.join(dir,nfo)
+  if(allowed(root,f)&&(await fs.promises.stat(f)).size<=1024*1024){
+   const text=await fs.promises.readFile(f,'utf8')
+   if(/<movie(?:\s|>)/i.test(text)&&!/<!(?:DOCTYPE|ENTITY)/i.test(text))xml=text
+   else if(/<episodedetails\b/i.test(text))return
+  }
+ }
+ const title=field(xml,'title')||parsed?.title||field(xml,'originaltitle')
+ if(!title)return
+ const year=Number(field(xml,'year'))||parsed?.year||0
+ const original=field(xml,'originaltitle')||parsed?.title||title
+ const art={}
+ for(const kind of ['poster','backdrop','fanart','logo']){
+  if(kind==='fanart'&&art.backdrop)continue
+  const entry=find(kind,'jpg')||find(kind,'png')||find(kind,'jpeg')
+  if(!entry)continue
+  const f=path.join(dir,entry)
+  if(!allowed(root,f))continue
+  const st=await fs.promises.stat(f)
+  if(!st.size||st.size>8*1024*1024)continue
+  const hash=crypto.createHash('sha1').update(JSON.stringify([key(f),st.size,st.mtimeMs])).digest('hex')
+  art[kind==='fanart'?'backdrop':kind]={hash,entry}
+ }
+ const aid='movie-'+crypto.createHash('sha1').update(key(dir)+'|'+original.toLowerCase()+'|'+year).digest('hex')
+ return {aid,title,original,year,art}
+}
+function movieImage(roots,rows,hash){
+ for(const row of rows){
+  if(!row.localMovie)continue
+  const item=Object.values(row.localMovie.art).find(a=>a.hash===hash)
+  if(!item)continue
+  const f=path.join(path.dirname(row.path),item.entry)
+  if(!allowed(roots,f)||!fs.lstatSync(f).isFile()||fs.statSync(f).size>8*1024*1024)return
+  const bytes=fs.readFileSync(f)
+  if(bytes.subarray(0,3).toString('hex')==='ffd8ff'||bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a')return bytes
+ }
+}
 async function collectOne(root,library){
  if(!root||!path.isAbsolute(root))throw Error('Please select a folder')
  const found=new Map(library.map(x=>[key(x.path),x])),all=[],stack=[root]
@@ -61,6 +120,8 @@ async function collectOne(root,library){
  const folder=stack.pop()
  let items
  try{items=await fs.promises.readdir(folder,{withFileTypes:true})}catch{continue}
+ const files=new Map(items.filter(e=>e.isFile()&&!e.name.startsWith('.')).map(e=>[e.name.toLowerCase(),e.name]))
+ const single=[...files.keys()].filter(n=>formats.test(n)).length===1
  for(const item of items){
  if(item.name.startsWith('.')||item.isSymbolicLink()||['$RECYCLE.BIN','System Volume Information'].includes(item.name))continue
  const p=path.join(folder,item.name)
@@ -70,13 +131,16 @@ async function collectOne(root,library){
  if(!st?.size)continue
  const id=fileId(p),name=path.parse(p).name
  const x=found.get(key(p))||{id,path:p,aid:id,eid:0,name,title:name,ep:'电脑视频',pic:'',duration:0,pos:0,last:0,played:0,added:st.mtimeMs/1000+62135596800,plain:true,rel:[]}
- all.push({...x,stamp:Math.trunc(st.mtimeMs),downloaded:st.birthtimeMs||st.mtimeMs,size:st.size,folder:path.relative(root,folder).split(path.sep).join('/'),filename:item.name})
+ const localMovie=await movieInfo(root,p,files,single).catch(()=>null)
+ const extra=localMovie?{localMovie,backdrop:localMovie.art.backdrop?.hash,logo:localMovie.art.logo?.hash,pic:localMovie.art.poster?.hash||x.pic}:{}
+ if(localMovie&&x.plain)Object.assign(extra,{aid:localMovie.aid,title:localMovie.title,original:localMovie.original,ep:'正片',episodeNo:1,episodeTotal:1,independent:true})
+ all.push({...x,...extra,stamp:Math.trunc(st.mtimeMs),downloaded:st.birthtimeMs||st.mtimeMs,size:st.size,folder:path.relative(root,folder).split(path.sep).join('/'),filename:item.name})
  seen.add(key(p))
  }
  }
  return all
 }
-module.exports={allowed,collect,desktopCounts}
+module.exports={allowed,collect,desktopCounts,movieImage}
 
 // Only enumerate regular text subtitle files adjacent to an indexed movie.
 const subExt=/\.(ass|ssa|srt|vtt)$/i
@@ -90,8 +154,12 @@ function episode(stem){
 }
 function subScore(movie,name){
  const a=movie.normalize('NFKC').toLowerCase(),b=name.replace(subExt,'').normalize('NFKC').toLowerCase()
- const rank=a===b?100:b.startsWith(a+'.')?80:episode(a)&&episode(a)===episode(b)?50:0
- return rank?rank+(/chs|zh[-_.]?hans|简体|简中/.test(b)?5:/cht|繁体|繁中/.test(b)?3:0):0
+ const ma=movieStem(a),mb=movieStem(b)
+ if(ma&&mb&&ma.key!==mb.key)return 0
+ const rank=a===b?100:b.startsWith(a+'.')?80:ma&&mb?65:episode(a)&&episode(a)===episode(b)?50:0
+ if(!rank)return 0
+ const lang=/chs|zh[-_.]?(?:hans|cn|sg)|简体|简中/.test(b)?5:/cht|zh[-_.]?(?:hant|tw|hk)|繁体|繁中/.test(b)?3:0
+ return rank+lang+(/(?:^|[._ -])default(?:[._ -]|$)/.test(b)?1:0)
 }
 function tracks(roots,x){
  if(!x||!allowed(roots,x.path))return []
@@ -106,7 +174,8 @@ function tracks(roots,x){
   out.push({name:ent.name,file,id:fileId(file),score:subScore(movie,ent.name)})
  }
  // A movie with one adjacent track often has a translated subtitle name.
- if(out.length===1&&!out[0].score&&fs.readdirSync(dir,{withFileTypes:true}).filter(e=>e.isFile()&&formats.test(e.name)).length===1)out[0].score=1
+ if(out.length===1&&!out[0].score&&!movieStem(out[0].name.replace(subExt,''))&&
+    !(episode(movie)&&episode(out[0].name.replace(subExt,'')))&&fs.readdirSync(dir,{withFileTypes:true}).filter(e=>e.isFile()&&formats.test(e.name)).length===1)out[0].score=1
  return out.filter(t=>t.score||!episode(movie)||!episode(t.name.replace(subExt,""))||episode(movie)===episode(t.name.replace(subExt,""))).sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'zh',{numeric:true}))
 }
 function subtitles(roots,x,pick){
