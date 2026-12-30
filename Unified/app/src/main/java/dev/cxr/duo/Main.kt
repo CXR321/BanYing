@@ -81,7 +81,7 @@ fun Cinema() {
     val room = remember(host){Room.active} ?: return
     val screen=remember { Entity() }
     val mp = remember { RoomPlayer(host) }
-    var texture by remember { mutableStateOf<SurfaceRenderTexture?>(null) }
+    var texture by remember { mutableStateOf<dev.cxr.arc.CinemaTarget?>(null) }
     var transform by remember { mutableStateOf<TransformComponent?>(null) }
     var ready by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
@@ -490,17 +490,22 @@ fun Cinema() {
     val videoTarget=texture
     val selectedFilm=current
     LaunchedEffect(videoTarget,selectedFilm) {
-        val tex=videoTarget ?: return@LaunchedEffect
+        val target=videoTarget ?: return@LaunchedEffect
         val f=selectedFilm ?: return@LaunchedEffect
         try {
-            val surface=checkNotNull(tex.acquireSurface()).also{playbackSurface=it}
             stream=if(f.uri!=null)null else RemoteMovie(room,f)
-            mp.open(surface,f.uri,stream,prepared={w,h->
+            val source=mp.probe(f.uri,stream)
+            val initial=target.select(source)
+            val surface=checkNotNull(initial.acquireSurface()).also{playbackSurface=it}
+            mp.open(surface,f.uri,stream,source,prepared={w,h->
                 if(w>0 && h>0){
                     aspect=w.toFloat()/h
                 }
                 duration=mp.duration;status="";ready=true
-                anime.prepared(film,tex,surface,w,h,mp.canEnhance,mp.viaVlc)
+                val tex=target.confirm(w,h,source.mode){next->
+                    mp.reroute(next);playbackSurface=next
+                }
+                anime.prepared(film,tex,playbackSurface?:surface,w,h,mp.canEnhance,mp.viaVlc)
                 sync.loaded()
                 Log.i("DuoCinema","prepared ${w}x${h}")
             },buffer=sync::buffer,ended={
@@ -683,10 +688,7 @@ fun Cinema() {
             group.addChild(it)
             remote=it
         }
-        // PICO releases local textures on unbind. Keep the decoder target for A/B switching.
-        val tex=SurfaceRenderTexture(1920,1080,3).apply{toGlobal()}
-        video.getVideoMaterial().bindSurfaceRenderTexture(tex)
-        texture=tex
+        texture=dev.cxr.arc.CinemaTarget(video)
         try{
             val layer=Entity()
             layer.enabled=false

@@ -65,7 +65,7 @@ fun Cinema() {
     val request = host.intent
     val mp = remember { CinemaPlayer() }
     var playbackSurface by remember { mutableStateOf<android.view.Surface?>(null) }
-    var texture by remember { mutableStateOf<SurfaceRenderTexture?>(null) }
+    var texture by remember { mutableStateOf<dev.cxr.arc.CinemaTarget?>(null) }
     var transform by remember { mutableStateOf<TransformComponent?>(null) }
     var ready by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
@@ -556,7 +556,7 @@ fun Cinema() {
         episodes=names
     }
     LaunchedEffect(texture,current,generation) {
-        val tex=texture ?: return@LaunchedEffect
+        val target=texture ?: return@LaunchedEffect
         val uri=episodes[current].uri ?: run { status="选择头显里的视频"; return@LaunchedEffect }
         try {
             val item=episodes[current]
@@ -578,16 +578,21 @@ fun Cinema() {
                 if(item.start==0)item.start=result.second?:0
                 Log.i("ArcCinema","local history matched=${progressId!=null} resume=${item.start}")
             }
-            val output=checkNotNull(tex.acquireSurface())
+            val source=probeVideo(host,uri)
+            val initial=target.select(source)
+            val output=checkNotNull(initial.acquireSurface())
             playbackSurface=output
             mp.setSurface(output)
-            mp.setDataSource(host,uri)
+            mp.setDataSource(host,uri,source)
             mp.setOnPreparedListener {
                 if(it.videoWidth>0 && it.videoHeight>0){
                     aspect=it.videoWidth.toFloat()/it.videoHeight
                 }
                 duration=it.duration;status="";ready=true
-                anime.prepared(film,tex,output,it.videoWidth,it.videoHeight,it.canEnhance,it.viaVlc)
+                val tex=target.confirm(it.videoWidth,it.videoHeight,source.mode){next->
+                    mp.reroute(next);playbackSurface=next
+                }
+                anime.prepared(film,tex,playbackSurface?:output,it.videoWidth,it.videoHeight,it.canEnhance,it.viaVlc)
                 val start=episodes[current].start*1000
                 if(start in 1 until it.duration){
                     position=start
@@ -717,10 +722,7 @@ fun Cinema() {
             group.addChild(it)
             remote=it
         }
-        // PICO releases local textures on unbind. Keep the decoder target for A/B switching.
-        val tex=SurfaceRenderTexture(1920,1080,3).apply{toGlobal()}
-        video.getVideoMaterial().bindSurfaceRenderTexture(tex)
-        texture=tex
+        texture=dev.cxr.arc.CinemaTarget(video)
         try{
             val layer=Entity()
             layer.enabled=false

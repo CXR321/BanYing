@@ -6,8 +6,8 @@ import android.os.*
 import android.view.Surface
 import com.pico.spatial.core.ecs.Entity
 import dev.cxr.arc.SoftwareVideo
-import dev.cxr.arc.probeDecoder
-import dev.cxr.arc.decoder
+import dev.cxr.arc.probeVideo
+import dev.cxr.arc.videoProbe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -41,16 +41,17 @@ internal class RoomPlayer(private val context:Context):Playback{
     val viaVlc get()=soft!=null
     val canEnhance get()=soft?.canEnhance ?: normal.canEnhance
     fun reroute(surface:Surface){soft?.reroute(surface) ?: normal.reroute(surface)}
-    suspend fun open(surface:Surface,uri:Uri?,movie:RemoteMovie?,prepared:(Int,Int)->Unit,
-        buffer:(Boolean)->Unit,ended:()->Unit,failed:(Exception)->Unit){
-        val useSoftware=if(movie==null)probeDecoder(context,requireNotNull(uri))
+    suspend fun probe(uri:Uri?,movie:RemoteMovie?)=if(movie==null)probeVideo(context,requireNotNull(uri))
         else withContext(Dispatchers.IO){
             val bytes=ByteArray(65536)
-            decoder(bytes,movie.readAt(0,bytes,0,bytes.size))
+            videoProbe(bytes,movie.readAt(0,bytes,0,bytes.size))
         }
+    suspend fun open(surface:Surface,uri:Uri?,movie:RemoteMovie?,source:dev.cxr.arc.VideoProbe,prepared:(Int,Int)->Unit,
+        buffer:(Boolean)->Unit,ended:()->Unit,failed:(Exception)->Unit){
+        val useSoftware=source.mode
         if(useSoftware==dev.cxr.arc.Decoder.SYSTEM){normal.open(surface,uri,movie,prepared,buffer,ended,failed);return}
         val fd=movie?.descriptor(context)?:checkNotNull(context.contentResolver.openFileDescriptor(requireNotNull(uri),"r"))
-        val p=try{SoftwareVideo(context,fd,useSoftware==dev.cxr.arc.Decoder.VLC)}catch(t:Throwable){fd.close();throw t}
+        val p=try{SoftwareVideo(context,fd,useSoftware==dev.cxr.arc.Decoder.VLC,source)}catch(t:Throwable){fd.close();throw t}
         soft=p
         p.open(surface,{
             p.pause()
