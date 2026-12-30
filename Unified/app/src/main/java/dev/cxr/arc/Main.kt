@@ -244,8 +244,8 @@ fun Cinema() {
         if(!sideOpen || base==null){panel.enabled=false;return@LaunchedEffect}
         val tr=checkNotNull(panel.components[TransformComponent::class.java])
         fun place(){
-            val facing=dev.cxr.arc.libraryRotation(headPitch,offset,tilt,shift.y)
-            tr.setPosition(dev.cxr.arc.libraryPosition(facing))
+            val facing=dev.cxr.arc.libraryRotation(headPitch,offset,tilt,shift.y,side.mover)
+            tr.setPosition(dev.cxr.arc.libraryPosition(facing,side.mover.location.radius))
             tr.setQuaternion(facing)
             tr.setScaleVector(Vector3(1.40f/sideWidth))
         }
@@ -253,7 +253,7 @@ fun Cinema() {
         panel.enabled=true
         // AttachmentPanel can update its transform once during initial layout.
         launch{delay(350);place()}
-        snapshotFlow{tilt to shift.y}.collect{place()}
+        snapshotFlow{Triple(tilt,shift.y,side.mover.location)}.collect{place()}
     }
     fun rotateBy(degrees:Int){
         val q=base ?: return
@@ -657,8 +657,7 @@ fun Cinema() {
     }
     SpatialView(modifier=screenInput,attachments={
         AttachmentPanel("library") {
-            androidx.compose.ui.viewinterop.AndroidView(
-                factory={side.web},modifier=Modifier.size(1000.dp,680.dp))
+            dev.cxr.arc.FloatingLibrary(side,side.mover)
         }
         AttachmentPanel("remote") {
             if(browsing) LocalFolder(local?.map { it.title },empty,dmAuto,folderNote,{action(it)},{i->

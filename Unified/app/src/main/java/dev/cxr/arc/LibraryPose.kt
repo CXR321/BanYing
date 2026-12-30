@@ -18,12 +18,14 @@ internal fun libraryAngles(head:Float,screen:Float):LibraryAngles {
     return LibraryAngles(-pitch,(pitch+adjustment).coerceIn(-48f*deg,48f*deg))
 }
 
-internal fun libraryRotation(head:Float,offset:Float,tilt:Int,shiftY:Float):Quat{
+internal fun libraryRotation(head:Float,offset:Float,tilt:Int,shiftY:Float,mover:LibraryMover):Quat{
     val radians=PI.toFloat()/180f
     val angles=libraryAngles(head,head+(offset*6.2f+tilt)*radians+atan(shiftY))
     fun pitch(a:Float)=Quat(sin(a/2),0f,0f,cos(a/2))
-    val yaw=atan2(1.68f,.71f)/2
-    return pitch(angles.undo)*Quat(0f,sin(yaw),0f,cos(yaw))*pitch(angles.elevation)
+    mover.automaticPitch=angles.elevation
+    val yaw=mover.location.yaw/2
+    return pitch(angles.undo)*Quat(0f,sin(yaw),0f,cos(yaw))*pitch(mover.location.pitch?:angles.elevation)
 }
 
-internal fun libraryPosition(rotation:Quat)=rotation.rotateVector(Vector3(0f,0f,-hypot(1.68f,.71f)))
+// Lower the attachment by half the 40 dp grip so the library stays centred.
+internal fun libraryPosition(rotation:Quat,radius:Float)=rotation.rotateVector(Vector3(0f,-1.40f*20/1000,-radius))

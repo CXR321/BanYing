@@ -9,12 +9,12 @@ internal object CastLookup {
     private val cache=android.util.LruCache<String,String>(48)
     fun query(ctx:Context,kind:String,value:String,page:Int):JSONObject{
         require(page in 1..60 && value.length in 1..120)
-        val key="$kind:$page:$value"
+        val key="images:$kind:$page:$value"
         cache.get(key)?.let{return JSONObject(it)}
-        val fields="id title{native romaji english} startDate{year month day}"
+        val fields="id coverImage{medium} title{native romaji english} startDate{year month day}"
         val q=when(kind){
             "search"->"Page(perPage:8){media(type:ANIME,search:"+JSONObject.quote(value)+",isAdult:false){$fields}}"
-            "cast"->"Media(id:${value.toInt()},type:ANIME){$fields characters(page:$page,perPage:30,sort:[ROLE,RELEVANCE]){pageInfo{hasNextPage} edges{node{name{native full}} voiceActors(language:JAPANESE){id name{native full}}}}}"
+            "cast"->"Media(id:${value.toInt()},type:ANIME){$fields characters(page:$page,perPage:30,sort:[ROLE,RELEVANCE]){pageInfo{hasNextPage} edges{node{image{medium} name{native full}} voiceActors(language:JAPANESE){id name{native full}}}}}"
             "crew"->"Media(id:${value.toInt()},type:ANIME){$fields staff(page:$page,perPage:50,sort:RELEVANCE){pageInfo{hasNextPage} edges{role node{id name{native full}}}}}"
             "works"->"Staff(id:${value.toInt()}){staffMedia(type:ANIME,page:$page,perPage:50,sort:START_DATE_DESC){pageInfo{hasNextPage} edges{staffRole node{$fields type isAdult}}}}"
             "staff"->"Staff(id:${value.toInt()}){characterMedia(page:$page,perPage:40,sort:START_DATE_DESC){pageInfo{hasNextPage} edges{characters{name{native full}} node{$fields type isAdult}}}}"

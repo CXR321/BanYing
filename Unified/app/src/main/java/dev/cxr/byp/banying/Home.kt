@@ -122,6 +122,7 @@ class Home:Activity(){
 
 class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?=null,
     private val cast:((Intent)->Unit)?=null,private val fold:(()->Unit)?=null):ContextWrapper(host){
+    internal val mover=dev.cxr.arc.LibraryMover()
     val captions=Captions(host)
     val web=WebView(host)
     fun openCaptions(){
@@ -166,6 +167,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
     @Volatile private var catalog:Map<String,Long> = emptyMap()
     private var staging=""
     private val staged=linkedMapOf<Int,Pair<String,MutableList<SharedShelf.Episode>>>()
+    private val creditImage=Regex("""https://s[0-9]+\.anilist\.co/file/anilistcdn/(media/anime/cover|character)/(small|medium|large)/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)""")
     private val validId=Regex("[a-f0-9-]{36}")
     private fun reply(data:ByteArray,mime:String="application/json")=WebResourceResponse(mime,"utf-8",ByteArrayInputStream(data))
     private fun json(obj:Any)=reply(obj.toString().toByteArray())
@@ -429,7 +431,11 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
                 if(host is Home)view.evaluateJavascript("window.inRoom="+(dev.cxr.duo.Room.active?.connected==true),null)
             }
             override fun shouldOverrideUrlLoading(view:WebView,r:WebResourceRequest)=true
-            override fun shouldInterceptRequest(view:WebView,r:WebResourceRequest):WebResourceResponse?=if(r.isForMainFrame && r.url.scheme=="data")null else route(r)
+            override fun shouldInterceptRequest(view:WebView,r:WebResourceRequest):WebResourceResponse?=when{
+                r.isForMainFrame && r.url.scheme=="data" -> null
+                !r.isForMainFrame && r.method=="GET" && creditImage.matches(r.url.toString()) -> null
+                else -> route(r)
+            }
         }
         web.webChromeClient=object:WebChromeClient(){
             override fun onConsoleMessage(m:ConsoleMessage):Boolean{

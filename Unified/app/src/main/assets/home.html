@@ -807,6 +807,10 @@ async function publishTitles(on){
 let castSession=0,castOrigin,castTrail=[]
 const castName=n=>n?.native||n?.full||n?.romaji||'未知'
 const aired=m=>[m.startDate?.year,m.startDate?.month,m.startDate?.day].map(v=>String(v||0).padStart(2,'0')).join('-')
+function creditPic(media){
+ const src=media?.coverImage?.medium||media?.image?.medium
+ return /^https:\/\/s\d+\.anilist\.co\/file\/anilistcdn\/(media\/anime\/cover|character)\/(small|medium|large)\/[\w-]+\.(jpg|jpeg|png|webp)$/.test(src)?src:''
+}
 function castLocalIndex(m){
  const exact=data.findIndex(g=>Number(g.eps[0]?.anilist)===m.id)
  if(exact>=0)return exact
@@ -839,7 +843,7 @@ function castOpen(entry){
  }
  if(entry.pick){
   localStorage.setItem('credits:'+castOrigin.key,entry.id)
-  castTrail=[{...entry,root:true,pic:castOrigin.pic}]
+  castTrail=[{...entry,root:true,pic:castOrigin.pic||entry.pic}]
  }else castTrail.push(entry)
  castRender()
 }
@@ -881,8 +885,8 @@ function appendStaff(map,rows,edge,works){
   const local=works?data[castLocalIndex(node)]:null
   const name=local?.name||castName(works?node.title:node.name),date=works?aired(node):''
   const prefix=works?(local?'片库 · ':'')+(node.startDate?.year?date.slice(0,node.startDate.month?7:4):'未定')+' · ':''
-  row={name,date,prefix,local:!!local,pic:local?.pic,roles:[],labels:[],alt:Object.values(works?node.title:node.name).join(' '),
-   next:{kind:works?'crew':'works',id:node.id,label:name,pic:local?.pic,libraryKey:local?.key}}
+  row={name,date,prefix,local:!!local,pic:local?.pic||creditPic(node),fallback:creditPic(node),roles:[],labels:[],alt:Object.values(works?node.title:node.name).join(' '),
+   next:{kind:works?'crew':'works',id:node.id,label:name,pic:local?.pic||creditPic(node),libraryKey:local?.key}}
   map.set(node.id,row);rows.push(row)
  }
  const raw=works?edge.staffRole:edge.role
@@ -930,8 +934,19 @@ async function castRender(){
    const el=document.createElement('button')
    el.className='creditCard'
    el.onclick=()=>{view.scroll=out.scrollTop;view.barScroll=bar.scrollTop;castOpen(row.next)}
-   el.innerHTML=(row.pic?'<img src="'+row.pic+'" onerror="this.remove()">':'<span class="creditMark">'+esc(Array.from(row.name)[0]||'·')+'</span>')+
+   el.innerHTML='<span class="creditMark">'+esc(Array.from(row.name)[0]||'·')+'</span>'+
     '<div><b>'+esc(row.name)+'</b><small>'+esc(row.sub)+'</small></div><span>›</span>'
+   if(row.pic){
+    const mark=el.firstElementChild,img=new Image()
+    img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer'
+    if(row.portrait)img.style.cssText='height:44px;border-radius:50%;object-position:50% 22%'
+    img.onerror=()=>{
+     if(row.fallback&&img.src!==row.fallback)img.src=row.fallback
+     else img.replaceWith(mark)
+    }
+    mark.replaceWith(img)
+    img.src=row.pic
+   }
    out.append(el)
   }
   out.scrollTop=before
@@ -960,7 +975,7 @@ async function castRender(){
     if(options.length)break
    }
    if(search){
-    for(const m of options)rows.push({name:castName(m.title),sub:[m.startDate.year,m.title.romaji].filter(Boolean).join(' · '),next:{kind:castOrigin.mode,id:m.id,label:castName(m.title),pick:true}})
+    for(const m of options)rows.push({pic:creditPic(m),name:castName(m.title),sub:[m.startDate.year,m.title.romaji].filter(Boolean).join(' · '),next:{kind:castOrigin.mode,id:m.id,label:castName(m.title),pic:creditPic(m),pick:true}})
     drawRows();return
    }
    if(!options.length){view.kind='search';return castRender()}
@@ -985,10 +1000,10 @@ async function castRender(){
      if(seen.has(k))continue
      seen.add(k)
      const local=data[castLocalIndex(m)],date=aired(m),name=local?.name||castName(m.title)
-     rows.push({date,local:!!local,name,pic:local?.pic,sub:(local?'片库 · ':'')+(m.startDate.year?date.slice(0,m.startDate.month?7:4):'未定')+' · '+roles,alt:m.title.romaji,next:{kind:'cast',id:m.id,label:name,localKey:local?.key}})
+     rows.push({date,local:!!local,name,pic:local?.pic||creditPic(m),fallback:creditPic(m),sub:(local?'片库 · ':'')+(m.startDate.year?date.slice(0,m.startDate.month?7:4):'未定')+' · '+roles,alt:m.title.romaji,next:{kind:'cast',id:m.id,label:name,pic:local?.pic||creditPic(m),localKey:local?.key}})
     }else for(const v of edge.voiceActors||[]){
      const actor=castName(v.name),role=castName(edge.node.name)
-     rows.push({name:role,sub:'CV　'+actor,alt:[v.name.full,edge.node.name.full].join(' '),next:{kind:'staff',id:v.id,label:actor}})
+     rows.push({name:role,pic:creditPic(edge.node),portrait:true,sub:'CV　'+actor,alt:[v.name.full,edge.node.name.full].join(' '),next:{kind:'staff',id:v.id,label:actor}})
     }
    }
    if(crew)rows.sort((a,b)=>Math.min(...a.roles.map(roleRank))-Math.min(...b.roles.map(roleRank)))
