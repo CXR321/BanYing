@@ -67,11 +67,12 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 
-@Composable internal fun Deck(sounds:()->List<dev.cxr.arc.Sound>,panLabel:String,animeLabel:String,viaVlc:Boolean,moving:Boolean,title:String,subOn:Boolean, hasDm:Boolean, dmOn:Boolean, dmLabel:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
+@Composable internal fun Deck(sounds:()->List<dev.cxr.arc.Sound>,panLabel:String,hdrOutput:String,animeLabel:String,viaVlc:Boolean,moving:Boolean,title:String,subOn:Boolean, hasDm:Boolean, dmOn:Boolean, dmLabel:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
     zoom:Int, distance:Int, tilt:Int, curve:Int, speed:Float, settings:Boolean, playlist:Boolean, autoplay:Boolean, environment:Int,current:Int,trim:Int,
     titles:List<String>, select:(Int)->Unit,act:(String)->Unit, seek:(Float)->Unit){
     var browse by remember(current,playlist){ mutableIntStateOf(current) }
     var audio by remember(visible,title,duration){mutableStateOf(false)}
+    var hdrMenu by remember(visible,title,settings,hdrOutput){mutableStateOf(false)}
     var more by remember(visible,settings,playlist){ mutableStateOf(false) }
 
     val submit by rememberUpdatedState(seek)
@@ -138,12 +139,15 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 Pill("+10 秒"){act("forward")}
                 Spacer(Modifier.weight(1f))
                 Pill("${speed}×"){act("speed")}
-                Column(horizontalAlignment=Alignment.CenterHorizontally){
+                if(hdrOutput.isNotEmpty()){
+                    Pill("HDR · $hdrOutput",hdrMenu){hdrMenu=!hdrMenu;more=false;act("tools")}
+                }else Column(horizontalAlignment=Alignment.CenterHorizontally){
                     Pill(animeLabel,animeLabel=="超分 4K"){act("anime")}
                     if(viaVlc)Label("VLC 软解",Color(0xffffcc93),14)
                 }
-                Pill("更多",more){more=!more;act("tools")}
+                Pill("更多",more){hdrMenu=false;more=!more;act("tools")}
             }
+            if(hdrMenu && !playlist)dev.cxr.arc.HdrOptions(act)
             if(more && !playlist){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Pill(panLabel,!panLabel.startsWith("插帧")){act("pan")}
@@ -266,5 +270,20 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
             .padding(horizontal=20.dp,vertical=12.dp)){
             Label((if(t.active)"✓  " else "     ")+(page*4+i+1)+"    "+t.label,if(t.active)ink else pale,20)
         }
+    }
+}
+
+@Composable internal fun HdrOptions(act:(String)->Unit){
+    val ctx=androidx.compose.ui.platform.LocalContext.current
+    var selected by remember{mutableStateOf(hdrPreference(ctx))}
+    Row(verticalAlignment=Alignment.CenterVertically){
+        HdrMode.entries.forEach{mode->
+            Pill(mode.label,selected==mode){
+                selected=mode
+                ctx.getSharedPreferences("cinema",0).edit().putString("hdrMode",mode.name).apply()
+                act("tools")
+            }
+        }
+        Label("下次打开影片生效 · 仅本机",mint,16,Modifier.padding(start=10.dp))
     }
 }

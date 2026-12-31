@@ -511,9 +511,10 @@ fun Cinema() {
         try {
             stream=if(f.uri!=null)null else RemoteMovie(room,f)
             val source=mp.probe(f.uri,stream)
+            target.detach()
             val initial=target.select(source)
             val surface=checkNotNull(initial.acquireSurface()).also{playbackSurface=it}
-            mp.open(surface,f.uri,stream,source,prepared={w,h->
+            mp.open(target.input(host,source,surface),f.uri,stream,source,prepared={w,h->
                 if(w>0 && h>0){
                     aspect=w.toFloat()/h
                 }
@@ -521,7 +522,7 @@ fun Cinema() {
                 val tex=target.confirm(w,h,source.mode){next->
                     mp.reroute(next);playbackSurface=next
                 }
-                anime.prepared(film,tex,playbackSurface?:surface,w,h,mp.canEnhance,mp.viaVlc)
+                anime.prepared(film,tex,playbackSurface?:surface,w,h,source.transfer==0&&mp.canEnhance,mp.viaVlc)
                 sync.loaded()
                 Log.i("DuoCinema","prepared ${w}x${h}")
             },buffer=sync::buffer,ended={
@@ -661,7 +662,7 @@ fun Cinema() {
         }
         AttachmentPanel("remote") {
             if(browsing && !room.closed) LibraryPanel(items,shelfAvailable,status,mic,{action(it)},{publish(it.uri)})
-            else Deck({if(ready)mp.sounds() else emptyList()},pan.label,anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,visible,playing,position,duration,status,
+            else Deck({if(ready)mp.sounds() else emptyList()},pan.label,texture?.hdrOutput.orEmpty(),anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,visible,playing,position,duration,status,
                 zoom,distance,tilt,trim,curve,headSeconds,showFriend,mic,settings,canPick,current?.hasNext==true,environment,dmOn,timeline!=null,!ready && !empty && status.contains("失败"),{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->

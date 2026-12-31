@@ -595,10 +595,11 @@ fun Cinema() {
                 Log.i("ArcCinema","local history matched=${progressId!=null} resume=${item.start}")
             }
             val source=probeVideo(host,uri)
+            target.detach()
             val initial=target.select(source)
             val output=checkNotNull(initial.acquireSurface())
             playbackSurface=output
-            mp.setSurface(output)
+            mp.setSurface(target.input(host,source,output))
             mp.setDataSource(host,uri,source)
             mp.setOnPreparedListener {
                 if(it.videoWidth>0 && it.videoHeight>0){
@@ -608,7 +609,7 @@ fun Cinema() {
                 val tex=target.confirm(it.videoWidth,it.videoHeight,source.mode){next->
                     mp.reroute(next);playbackSurface=next
                 }
-                anime.prepared(film,tex,playbackSurface?:output,it.videoWidth,it.videoHeight,it.canEnhance,it.viaVlc)
+                anime.prepared(film,tex,playbackSurface?:output,it.videoWidth,it.videoHeight,source.transfer==0&&it.canEnhance,it.viaVlc)
                 val start=episodes[current].start*1000
                 if(start in 1 until it.duration){
                     position=start
@@ -694,7 +695,7 @@ fun Cinema() {
                 }
             }){i->
                 local?.getOrNull(i)?.let{ loadQueue(listOf(it),0) }
-            } else Deck({if(ready)mp.sounds() else emptyList()},pan.label,anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,dmKey!=null,dmOn,dmLabel,visible,playing,position,duration,status,
+            } else Deck({if(ready)mp.sounds() else emptyList()},pan.label,texture?.hdrOutput.orEmpty(),anime.label,anime.viaVlc,shift.moving,title,side.captions.visible,dmKey!=null,dmOn,dmLabel,visible,playing,position,duration,status,
                 zoom,distance,tilt,curve,speed,settings,playlist,autoplay,environment,current,trim,episodes.map{it.title},::select,{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->
