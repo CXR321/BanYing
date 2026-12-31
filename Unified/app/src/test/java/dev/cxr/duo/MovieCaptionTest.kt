@@ -1,10 +1,17 @@
 package dev.cxr.duo
 
-import dev.cxr.byp.banying.score
+import dev.cxr.byp.banying.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class MovieCaptionTest {
+    @Test fun bilingualFirst(){
+        assertTrue(score("S01E01","S01E01.CHS_JPN.ass")>score("S01E01","S01E01.chs.srt"))
+        assertTrue(languageRank("中日双语")>languageRank("zh-Hans"))
+        assertTrue(languageRank("zho")>languageRank("English"))
+        assertEquals(4,sampleRank("这是一行字幕\n".repeat(8)))
+        assertEquals(1,sampleRank("これは日本語です\n".repeat(8)))
+    }
     @Test fun matchingRomanizationVariant(){
         val v="[VCB-Studio] Shoujo Conte All Starlight [01][Ma10p_1080p][x265_flac]"
         val s="[Nekomoe kissaten] Shoujo Conto All Starlight 01 [BDRip 1080p HEVC-10bit FLAC].SC.ass"

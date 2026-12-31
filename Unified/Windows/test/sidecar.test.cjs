@@ -69,3 +69,10 @@ test('romanization variants match by episode while manual selection stays availa
  assert.equal(subtitles(root,x,auto.files[1].id).name,s.replace('.SC.','.TC.'))
  assert.equal(require('../folders.cjs').subScore(path.parse(file).name,s.replace(' 01 ',' 02 ')),0)
 })
+test('bilingual tags win within an episode without matching a different episode',()=>{
+ const {languageRank,subScore}=require('../folders.cjs')
+ assert.ok(languageRank('中日双语')>languageRank('zh-Hans'))
+ assert.ok(languageRank('zho')>languageRank('English'))
+ assert.ok(subScore('Show S01E01','Show S01E01.CHS_JPN.ass')>subScore('Show S01E01','Show S01E01.chs.srt'))
+ assert.equal(subScore('Show S01E01','Show S01E02.中日.ass'),0)
+})

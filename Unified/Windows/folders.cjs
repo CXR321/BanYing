@@ -166,14 +166,35 @@ function episodeRank(a,b){
  }
  return 40
 }
+function languageRank(label){
+ const zh=/(?:^|[^a-z])(?:sc|tc|chs|cht|chi|zho|zh|chinese|gb|big5)(?![a-z])|简体|简中|繁体|繁中|中文|中字|中日|日中|簡體|繁體|chs[j&]|cht[j&]/i.test(label),ja=/(?:^|[^a-z])(?:ja|jp|jpn|jap|japanese)(?![a-z])|中日|日中|日语|日文|日語|日本語|ch[st]jp/i.test(label)
+ if(zh)return (ja?6:4)+Number(/(?:^|[^a-z])sc(?![a-z])|chs|hans|zh[-_.]?cn|简体|简中|簡體/i.test(label))
+ return ja||/(?:^|[^a-z])(?:en|eng|english)(?![a-z])|英文|英语/i.test(label)?0:1
+}
+function sampleRank(bytes){
+ const data=bytes.subarray(0,65536)
+ let text=data.toString('utf8')
+ if(data[0]===255&&data[1]===254)text=data.toString('utf16le')
+ else if(text.includes('\uFFFD'))text=new TextDecoder('gb18030').decode(data)
+ let chinese=0,kana=0
+ for(const line of text.split('\n')){
+  const body=/^Dialogue:/i.test(line)?line.split(',').slice(9).join(','):/[:\[]/.test(line)?'':line
+  for(const part of body.split('\\N')){
+   if(/[ぁ-ヿ]/.test(part))kana++
+   else if(/[一-鿿].*[一-鿿]/.test(part))chinese++
+  }
+ }
+ return chinese>=6&&chinese*4>=kana?(kana>=6?6:4):1
+}
+module.exports.languageRank=languageRank
 function subScore(movie,name){
  const a=movie.normalize('NFKC').toLowerCase(),b=name.replace(subExt,'').normalize('NFKC').toLowerCase()
  const ma=movieStem(a),mb=movieStem(b)
  if(ma&&mb&&ma.key!==mb.key)return 0
  const rank=a===b?100:b.startsWith(a+'.')?80:ma&&mb?65:episodeRank(a,b)
  if(!rank)return 0
- const lang=/(?:^|[._ -])sc$|chs|zh[-_.]?(?:hans|cn|sg)|简体|简中/.test(b)?5:/(?:^|[._ -])tc$|cht|zh[-_.]?(?:hant|tw|hk)|繁体|繁中/.test(b)?3:0
- return rank+lang+(/(?:^|[._ -])default(?:[._ -]|$)/.test(b)?1:0)
+ const label=b.startsWith(a)?b.slice(a.length):b
+ return (rank>=80?1000:0)+100*languageRank(label)+rank+Number(/(?:^|[._ -])default(?:[._ -]|$)/.test(label))
 }
 function tracks(roots,x){
  if(!x||!allowed(roots,x.path))return []
@@ -229,20 +250,26 @@ async function withEmbedded(roots,x,pick,player){
     const ext=({subrip:'srt',ass:'ass',ssa:'ass',webvtt:'vtt',mov_text:'srt'})[s.codec_name]
     if(!ext||!Number.isInteger(s.index))return []
     const lang=(s.tags?.title||s.tags?.language||'字幕').slice(0,72)
-    return [{name:'内挂 · '+lang+' #'+s.index+'.'+ext,id:fileId(x.path+'#embedded:'+s.index),ext,index:s.index,priority:100*(s.disposition?.default||0)+(/简体|chs|hans/i.test(lang)?10:/chi|zho|zh/i.test(s.tags?.language)?5:0)}]
+    return [{name:'内挂 · '+lang+' #'+s.index+'.'+ext,id:fileId(x.path+'#embedded:'+s.index),ext,index:s.index,priority:2*languageRank(lang+" "+(s.tags?.language||""))+(s.disposition?.default||0)}]
    }).sort((a,b)=>b.priority-a.priority)
   })
-  result.files.unshift(...tracks.map(({id,name})=>({id,name})))
-  const t=pick==='auto'?(result.content?null:tracks[0]):tracks.find(t=>t.id===pick)
+  const side=result.files.find(t=>t.id===result.auto)
+  const stem=path.parse(x.path).name
+  const sideLabel=side?path.parse(side.name).name:''
+  let sideRank=languageRank(sideLabel.toLowerCase().startsWith(stem.toLowerCase())?sideLabel.slice(stem.length):sideLabel)
+  if(sideRank===1&&side&&result.name===side.name&&result.content)sideRank=sampleRank(Buffer.from(result.content.slice(0,87384),'base64'))
+  const preferInner=tracks.length&&(!side||Math.floor(tracks[0].priority/2)>sideRank)
+  if(preferInner)result.auto=tracks[0].id
+  result.files.splice(side&&!preferInner?1:0,0,...tracks.map(({id,name})=>({id,name})))
+  const t=pick==='auto'?(preferInner?tracks[0]:null):tracks.find(t=>t.id===pick)
   if(!t)return result
   const content=await cachedSub(key+':'+t.index,async()=>{
    const {stdout}=await tool('ffmpeg',['-map','0:'+t.index,'-f',t.ext==='vtt'?'webvtt':t.ext,'pipe:1'])
    if(!stdout.length)throw Error('Empty subtitle')
    return stdout.toString('base64')
   })
-  if(!result.auto)result.auto=tracks[0].id
   Object.assign(result,{name:t.name,content})
- }catch(e){if(e.code!=='ENOENT')result.error='内挂字幕读取失败，请重试或选择外挂字幕'}
+ }catch(e){if(pick==='auto'&&result.content)result.auto=result.files.find(t=>t.name===result.name)?.id||'';else if(e.code!=='ENOENT')result.error='内挂字幕读取失败，请重试或选择外挂字幕'}
  return result
 }
 module.exports.withEmbedded=withEmbedded

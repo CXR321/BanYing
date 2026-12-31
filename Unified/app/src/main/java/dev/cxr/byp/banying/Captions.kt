@@ -87,6 +87,33 @@ private fun episodeRank(a:String,b:String):Int{
     val i=x.indices.singleOrNull{x[it]!=y[it]}?:return 0
     return if(x[i] in 'a'..'z'&&y[i] in 'a'..'z')40 else 0
 }
+private val chineseTag=Regex("""(?:^|[^a-z])(?:sc|tc|chs|cht|chi|zho|zh|chinese|gb|big5)(?![a-z])|简体|简中|繁体|繁中|中文|中字|中日|日中|簡體|繁體|chs[j&]|cht[j&]""",RegexOption.IGNORE_CASE)
+private val japaneseTag=Regex("""(?:^|[^a-z])(?:ja|jp|jpn|jap|japanese)(?![a-z])|中日|日中|日语|日文|日語|日本語|ch[st]jp""",RegexOption.IGNORE_CASE)
+private val englishTag=Regex("""(?:^|[^a-z])(?:en|eng|english)(?![a-z])|英文|英语""",RegexOption.IGNORE_CASE)
+private val simplifiedTag=Regex("""(?:^|[^a-z])sc(?![a-z])|chs|hans|zh[-_.]?cn|简体|简中|簡體""",RegexOption.IGNORE_CASE)
+internal fun languageRank(label:String):Int{
+    val ja=japaneseTag.containsMatchIn(label)
+    if(chineseTag.containsMatchIn(label))return (if(ja)6 else 4)+(if(simplifiedTag.containsMatchIn(label))1 else 0)
+    return if(ja||englishTag.containsMatchIn(label))0 else 1
+}
+// Inspect dialogue only, excluding ASS style names and drawing commands.
+internal fun sampleRank(text:String):Int{
+    var chinese=0
+    var kana=0
+    for(line in text.lineSequence()){
+        val body=if(line.startsWith("Dialogue:",true))line.split(',',limit=10).getOrNull(9)?:continue
+            else if(':' in line||line.startsWith("["))continue else line
+        for(part in body.split("\\N")){
+            if(part.any{it in 'ぁ'..'ヿ'})kana++
+            else if(part.count{it in '一'..'鿿'}>=2)chinese++
+        }
+    }
+    return if(chinese>=6&&chinese*4>=kana){if(kana>=6)6 else 4}else 1
+}
+internal fun sideRank(stem:String,name:String):Int{
+    val sub=name.substringBeforeLast('.')
+    return languageRank(if(sub.startsWith(stem,true))sub.drop(stem.length) else sub)
+}
 internal fun score(stem:String,name:String):Int{
     val sub=name.substringBeforeLast('.')
     val a=movieKey(stem)
@@ -98,11 +125,7 @@ internal fun score(stem:String,name:String):Int{
         else->episodeRank(stem,sub)
     }
     if(rank==0)return 0
-    return rank+(if(sub.contains(".default.",true))1 else 0)+when(sub.substringAfterLast('.').lowercase()){
-        "sc","chs","zh-cn","zh-hans","简中","简体"->5
-        "tc","cht","zh-tw","zh-hant","繁中","繁体"->3
-        else->0
-    }
+    return (if(rank>=80)1000 else 0)+100*sideRank(stem,name)+rank+(if(sub.contains(".default.",true))1 else 0)
 }
 private fun selected(ctx:Context,uri:Uri,pick:String):JSONObject{
     if(uri.pathSegments.firstOrNull()=="stream"&&uri.authority==ctx.packageName+".progress")
@@ -114,12 +137,14 @@ private fun selected(ctx:Context,uri:Uri,pick:String):JSONObject{
     val result=JSONObject().put("auto",auto?.id.orEmpty()).put("files",JSONArray().apply{
         for(item in list)put(JSONObject().put("name",item.name).put("id",item.id))
     })
+    var priority=auto?.let{sideRank(name.substringBeforeLast('.'),it.name)}?:-1
     if(chosen!=null){
         val data=ctx.contentResolver.openInputStream(checkNotNull(chosen.uri))!!.use{it.readNBytes(MAX+1)}
         require(data.size<=MAX)
+        if(chosen==auto&&priority==1)priority=sampleRank(decodeText(data.copyOf(minOf(data.size,65536)),chosen.name))
         result.put("name",chosen.name).put("content",Base64.encodeToString(data,Base64.NO_WRAP))
     }
-    if(name.endsWith(".mkv",true))runCatching{LocalMkv.add(ctx,uri,pick,result)}.onFailure{Log.w("BanSub","MKV subtitles",it)}
+    if(name.endsWith(".mkv",true))runCatching{LocalMkv.add(ctx,uri,pick,result,priority)}.onFailure{Log.w("BanSub","MKV subtitles",it)}
     return result
 }
 private fun decodeText(raw:ByteArray,name:String=""):String{

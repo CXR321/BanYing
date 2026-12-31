@@ -63,7 +63,7 @@ internal object LocalMkv {
                 .append('\n').append(sample.substringAfter(" --> ").substringAfter('\n')).append("\n\n")
         }
     }
-    private data class Track(val name:String,val id:String,val data:String)
+    private data class Track(val name:String,val id:String,val data:String,val rank:Int)
     private var cache:Pair<String,List<Track>>?=null
     @Synchronized private fun scan(ctx:Context,uri:Uri):List<Track>{
         val descriptor=ctx.contentResolver.openFileDescriptor(uri,"r")?:return emptyList()
@@ -94,17 +94,17 @@ internal object LocalMkv {
                     val bytes=it.text.toString().toByteArray()
                     if(bytes.size !in 1..LIMIT)return@mapNotNull null
                     val id=UUID.nameUUIDFromBytes((uri.toString()+"#mkv:"+it.number).toByteArray()).toString()
-                    Track("内挂 · "+(fmt.label?:fmt.language?:"字幕")+" #"+it.number+(if(fmt.sampleMimeType==MimeTypes.TEXT_SSA)".ass" else ".srt"),id,Base64.encodeToString(bytes,Base64.NO_WRAP))
-                }
+                    Track("内挂 · "+(fmt.label?:fmt.language?:"字幕")+" #"+it.number+(if(fmt.sampleMimeType==MimeTypes.TEXT_SSA)".ass" else ".srt"),id,Base64.encodeToString(bytes,Base64.NO_WRAP),languageRank("${fmt.label.orEmpty()} ${fmt.language.orEmpty()}"))
+                }.sortedByDescending{it.rank}
                 cache=key to result
                 return result
             }finally{extractor.release()}
         }
     }
-    fun add(ctx:Context,uri:Uri,pick:String,result:JSONObject){
+    fun add(ctx:Context,uri:Uri,pick:String,result:JSONObject,sideRank:Int=-1){
         val tracks=scan(ctx,uri)
         for(t in tracks)result.getJSONArray("files").put(JSONObject().put("name",t.name).put("id",t.id))
-        if(result.optString("auto").isEmpty())result.put("auto",tracks.firstOrNull()?.id.orEmpty())
+        if((tracks.firstOrNull()?.rank?:-1)>sideRank)result.put("auto",tracks.firstOrNull()?.id.orEmpty())
         val track=tracks.find{it.id==if(pick=="auto")result.optString("auto") else pick}?:return
         result.put("name",track.name).put("content",track.data)
     }
