@@ -75,7 +75,12 @@ class ScreenPlayer(context:Context):Playback {
                 .coerceIn(16L shl 20,48L shl 20).toInt())
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
-    ).build()
+    ).setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+        .setSpatializationBehavior(android.media.AudioAttributes.SPATIALIZATION_BEHAVIOR_NEVER).build(),false)
+        .build().apply{
+            trackSelectionParameters=trackSelectionParameters.buildUpon().setMaxAudioChannelCount(2).build()
+        }
     private var listener:Player.Listener?=null
     internal fun sounds()=exo.currentTracks.groups.filter{it.type==C.TRACK_TYPE_AUDIO}.flatMap{group->
         (0 until group.length).map{i->

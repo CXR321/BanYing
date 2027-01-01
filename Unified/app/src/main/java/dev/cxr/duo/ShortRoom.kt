@@ -15,6 +15,7 @@ import javax.crypto.spec.*
 import kotlin.concurrent.thread
 
 class ShortRoom(private val code:String){
+    class Occupied:Exception()
     class Failure(val hint:String):Exception(hint)
     companion object {
         private val http=OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
@@ -53,6 +54,7 @@ class ShortRoom(private val code:String){
         val req=Request.Builder().url("https://tongying-duo.pages.dev/v1")
             .post(bytes.toRequestBody("application/json".toMediaType())).build()
         http.newCall(req).execute().use { response ->
+            if(op=="create"&&response.code==409)throw Occupied()
             return when(response.code){
                 200,201->response.peekBody(45001).string().also{require(it.length<=45000)}
                 202->null

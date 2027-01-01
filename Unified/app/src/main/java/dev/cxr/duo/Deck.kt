@@ -48,7 +48,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
             .border(1.dp,Color(0x35ffffff),RoundedCornerShape(40.dp)).padding(24.dp,14.dp),
             horizontalAlignment=Alignment.CenterHorizontally){
             if(audio){
-                dev.cxr.arc.AudioMenu(sounds,act){audio=false}
+                dev.cxr.arc.AudioMenu(sounds,act,viaVlc){audio=false}
                 return@Column
             }
             if(settings && moving){

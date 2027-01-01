@@ -428,6 +428,18 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
             fun errorReply(message:String)=reply(org.json.JSONObject().put("error",message))
             val group=q.getInt("group")
             val version=q.optString("version")
+            if(group==-2){
+                val current=film
+                val key=current?.progressId
+                if(current?.id!=q.optInt("base") || key.isNullOrBlank())return errorReply("影片已更换")
+                // Only disclose a row that is already in the active shared snapshot.
+                for((index,series) in view.series.withIndex()){
+                    val ep=series.episodes.indexOfFirst{it.id==key || key.length==8&&it.id.startsWith(key)}
+                    if(ep>=0)return reply(org.json.JSONObject().put("group",index).put("title",series.title)
+                        .put("episode",ep).put("anilist",series.anilist))
+                }
+                return errorReply("正在播放的影片不在对方共享片库中")
+            }
             if(group>=0 && version!=view.revision)return errorReply("共享目录已变化，请刷新")
             if(q.optBoolean("poster")){
                 val hash=view.series.getOrNull(group)?.episodes?.firstOrNull()?.poster.orEmpty()

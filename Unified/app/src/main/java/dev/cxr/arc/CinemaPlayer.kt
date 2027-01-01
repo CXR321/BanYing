@@ -49,13 +49,19 @@ internal fun audioName(language:String?,codec:String?):String{
     return listOfNotNull(lang,codec?.removePrefix("audio/")?.uppercase()).joinToString(" · ")
 }
 
+internal fun stereoRoute(ctx:Context,source:VideoProbe):VideoProbe{
+    // System MediaPlayer has no stereo matrix API. Use our PCM path only when explicitly requested.
+    return if(source.mode==Decoder.SYSTEM&&ctx.getSharedPreferences("cinema",0).getBoolean("swapStereo",false))
+        source.copy(mode=Decoder.VLC) else source
+}
+
 internal suspend fun probeVideo(context:Context,uri:Uri):VideoProbe=withContext(Dispatchers.IO){
     runCatching {
         context.contentResolver.openFileDescriptor(uri,"r")?.use{
             val bytes=ByteArray(65536)
             videoProbe(bytes,android.system.Os.pread(it.fileDescriptor,bytes,0,bytes.size,0L))
         }?:VideoProbe(Decoder.SYSTEM)
-    }.getOrDefault(VideoProbe(Decoder.SYSTEM))
+    }.getOrDefault(VideoProbe(Decoder.SYSTEM)).let{stereoRoute(context,it)}
 }
 
 internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor,private val hardware:Boolean=false,private val hint:VideoProbe?=null){
@@ -64,6 +70,8 @@ internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor,p
         "--avcodec-skip-frame=0","--avcodec-skip-idct=0","--no-skip-frames"
     ))
     private val player=Vlc(engine)
+    private var output:HeadphoneOutput?=null
+    private val app=ctx.applicationContext
     private var released=false
     private var started=false
     var playing=false
@@ -96,7 +104,11 @@ internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor,p
         }
     }
     fun open(surface:Surface,ready:()->Unit,ended:()->Unit,failed:()->Unit,room:Boolean=false,buffer:(Boolean)->Unit={}){
-        if(room){player.setAudioDigitalOutputEnabled(false);player.volume=0}
+        // Keep channels in listener space. Never let HDMI passthrough choose a surround layout.
+        player.setAudioDigitalOutputEnabled(false)
+        output=HeadphoneOutput.create(app,player)
+        if(output==null)player.setAudioOutputDevice("stereo")
+        if(room)output?.mute(true)?:run{player.volume=0}
         val out=player.vlcVout
         reroute(surface)
         player.setEventListener{event->
@@ -111,7 +123,7 @@ internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor,p
                             started=true
                             Log.i("BanVideo","software video ${width}x$height duration=$duration")
                             ready()
-                            if(room)player.volume=100
+                            if(room)output?.mute(false)?:run{player.volume=100}
                         }
                     }
                 }
@@ -143,7 +155,8 @@ internal class SoftwareVideo(ctx:Context,private val file:ParcelFileDescriptor,p
     fun close(){
         if(released)return
         released=true;player.setEventListener(null)
-        player.stop();player.vlcVout.detachViews();player.release();engine.release();file.close()
+        output?.stopping=true
+        player.stop();player.vlcVout.detachViews();player.release();engine.release();output?.release();file.close()
     }
 }
 
@@ -195,7 +208,14 @@ internal class CinemaPlayer {
         ctx=context;source=uri
         hint=probe?:probeVideo(context,uri)
         mode=checkNotNull(hint).mode
-        if(!useSoft){system.setSurface(surface);system.setDataSource(context,uri)}
+        if(!useSoft){
+            system.setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                .setSpatializationBehavior(android.media.AudioAttributes.SPATIALIZATION_BEHAVIOR_NEVER).build())
+            system.setSurface(surface)
+            system.setDataSource(context,uri)
+        }
     }
     fun setOnPreparedListener(f:(CinemaPlayer)->Unit){prepared=f}
     fun setOnInfoListener(f:(MediaPlayer,Int,Int)->Boolean){system.setOnInfoListener{p,w,e->f(p,w,e)}}

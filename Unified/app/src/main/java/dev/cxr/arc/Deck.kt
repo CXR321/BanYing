@@ -86,7 +86,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
             .border(1.dp,Color(0x35ffffff),RoundedCornerShape(40.dp)).padding(24.dp,14.dp),
             horizontalAlignment=Alignment.CenterHorizontally){
             if(audio){
-                dev.cxr.arc.AudioMenu(sounds,act){audio=false}
+                dev.cxr.arc.AudioMenu(sounds,act,viaVlc){audio=false}
                 return@Column
             }
             if(settings && moving){
@@ -253,15 +253,24 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 
-@Composable internal fun AudioMenu(load:()->List<Sound>,act:(String)->Unit,back:()->Unit){
+@Composable internal fun AudioMenu(load:()->List<Sound>,act:(String)->Unit,viaVlc:Boolean,back:()->Unit){
+    val ctx=androidx.compose.ui.platform.LocalContext.current
+    val prefs=remember(ctx){ctx.getSharedPreferences("cinema",0)}
+    var swap by remember{mutableStateOf(prefs.getBoolean("swapStereo",false))}
     val tracks=remember{runCatching(load).getOrDefault(emptyList())}
     var page by remember{mutableIntStateOf(0)}
     Row(verticalAlignment=Alignment.CenterVertically){
         Label("音轨  ·  仅本机生效",mint,20,Modifier.weight(1f))
+        Pill(if(swap)"左右已互换" else "互换左右声道",swap){
+            swap=!swap
+            prefs.edit().putBoolean("swapStereo",swap).apply()
+            act("tools")
+        }
         if(page>0)Pill("上一页"){page--;act("tools")}
         if((page+1)*4<tracks.size)Pill("下一页"){page++;act("tools")}
         Pill("返回"){back();act("tools")}
     }
+    if(!viaVlc&&swap)Label("重新打开影片后使用 VLC 互换声道",mint,16)
     if(tracks.isEmpty())Label("暂未读取到音轨，请在播放开始后重试")
     tracks.drop(page*4).take(4).forEachIndexed{i,t->
         Box(Modifier.fillMaxWidth().padding(vertical=3.dp).clip(RoundedCornerShape(16.dp))

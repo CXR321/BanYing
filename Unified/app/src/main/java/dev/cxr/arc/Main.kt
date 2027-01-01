@@ -56,6 +56,7 @@ private fun level(q:Quat):Quat {
 }
 private data class Episode(val uri:Uri?,val id:String?,val title:String,var start:Int)
 fun mainApp(scope: SpatialAppScope) = with(scope) {
+    libraryContainer()
     Stage("ArcCinema") { PicoTheme { Cinema() } }
 }
 
@@ -81,6 +82,7 @@ fun Cinema() {
     var gripEntity by remember { mutableStateOf<Entity?>(null) }
     var sideEntity by remember { mutableStateOf<Entity?>(null) }
     val side=remember(host){dev.cxr.byp.banying.LibraryWindow(host,null,{v->host.onFile?.invoke(v)}){sideOpen=false}}
+    dev.cxr.arc.ManageLibrary(side,sideOpen)
     DisposableEffect(side){
         host.sideLibrary=side
         onDispose{host.sideLibrary=null;host.runOnUiThread{side.dispose()}}
@@ -240,10 +242,10 @@ fun Cinema() {
     var hallAnchor by remember { mutableStateOf<Entity?>(null) }
     var offset by remember { mutableFloatStateOf(1f) }
     var headPitch by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(sideOpen,sideEntity,gripEntity,sideWidth,base,offset){
+    LaunchedEffect(sideOpen,side.mover.window,sideEntity,gripEntity,sideWidth,base,offset){
         val panel=sideEntity ?: return@LaunchedEffect
         val grip=gripEntity?:return@LaunchedEffect
-        if(!sideOpen || base==null){
+        if(!sideOpen || side.mover.window || base==null){
             side.mover.end()
             grip.enabled=false;panel.enabled=false
             return@LaunchedEffect
@@ -606,6 +608,7 @@ fun Cinema() {
                     aspect=it.videoWidth.toFloat()/it.videoHeight
                 }
                 duration=it.duration;status="";ready=true
+                side.nowPlaying(progressId)
                 val tex=target.confirm(it.videoWidth,it.videoHeight,source.mode){next->
                     mp.reroute(next);playbackSurface=next
                 }

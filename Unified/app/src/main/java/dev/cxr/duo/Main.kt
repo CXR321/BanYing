@@ -96,6 +96,7 @@ fun Cinema() {
     var gripEntity by remember { mutableStateOf<Entity?>(null) }
     var sideEntity by remember { mutableStateOf<Entity?>(null) }
     val side=remember(host){dev.cxr.byp.banying.LibraryWindow(host,room,null){sideOpen=false}}
+    dev.cxr.arc.ManageLibrary(side,sideOpen)
     DisposableEffect(side){
         host.sideLibrary=side
         onDispose{host.sideLibrary=null;host.runOnUiThread{side.dispose()}}
@@ -233,10 +234,10 @@ fun Cinema() {
     var hallAnchor by remember { mutableStateOf<Entity?>(null) }
     var offset by remember { mutableFloatStateOf(1f) }
     var headPitch by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(sideOpen,sideEntity,gripEntity,sideWidth,base,foreground,offset){
+    LaunchedEffect(sideOpen,side.mover.window,sideEntity,gripEntity,sideWidth,base,foreground,offset){
         val panel=sideEntity ?: return@LaunchedEffect
         val grip=gripEntity?:return@LaunchedEffect
-        if(!sideOpen || base==null){
+        if(!sideOpen || side.mover.window || base==null){
             side.mover.end()
             grip.enabled=false;panel.enabled=false
             return@LaunchedEffect
@@ -519,6 +520,7 @@ fun Cinema() {
                     aspect=w.toFloat()/h
                 }
                 duration=mp.duration;status="";ready=true
+                side.nowPlaying(if(f.uri!=null)f.progressId else "peer:"+f.id)
                 val tex=target.confirm(w,h,source.mode){next->
                     mp.reroute(next);playbackSurface=next
                 }
@@ -543,6 +545,7 @@ fun Cinema() {
             if(next!=null && next!==current && !room.closed){
                 checkpoint()
                 history.select(if(next.uri!=null)next.progressId else null)
+                side.nowPlaying(null)
                 side.changed(next.id)
                 sync.reset(next.id)
                 if(room.host && next.startMs>0)sync.command("S "+next.startMs)

@@ -95,10 +95,10 @@ class Lobby:Activity(){
         val r=Room(applicationContext,input==null)
         pending=r
         panel.removeAllViews()
-        panel.addView(label(if(r.host)"邀请朋友" else "加入房间",26))
+        panel.addView(label(if(fixed!=null)"固定房间 · $fixed" else if(r.host)"邀请朋友" else "加入房间",26))
         val code=label("",40,0xff90e5d4.toInt())
         panel.addView(code)
-        status=label(if(r.host)"正在创建房间…" else "正在查找房间并尝试直连…")
+        status=label(if(fixed!=null)"正在进入房间…" else if(r.host)"正在创建房间…" else "正在查找房间并尝试直连…")
         panel.addView(status)
         row().apply{addView(button("复制房间码"){val digits=code.text.toString().replace(" ","");if(digits.length==4 || digits.length==8)getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("番映",digits))});addView(button("取消"){pending=null;r.close();finish()})}
         thread{
@@ -130,6 +130,14 @@ class Lobby:Activity(){
                             if(input?.length==4)status.text="核对码 "+broker.checkDigits+"，请告诉房主并等待允许加入。"
                             finishRtc(r,null)
                         }
+                    }
+                }
+            }catch(e:ShortRoom.Occupied){
+                r.close()
+                runOnUiThread{
+                    if(pending===r && !isDestroyed && !isFinishing){
+                        pending=null
+                        if(fixed!=null)short(fixed) else {home();status.text="房间码已被使用，请重新创建"}
                     }
                 }
             }catch(e:Exception){

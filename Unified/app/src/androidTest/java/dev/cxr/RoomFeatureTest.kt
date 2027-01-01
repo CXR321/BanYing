@@ -148,7 +148,13 @@ Dialogue: 0,0:00:01.00,0:00:06.00,Default,,0,0,0,,{\kf50}Test"""
         val a=ShortRoom(code);val b=ShortRoom(code)
         val host=Room(inst.targetContext,true);val guest=Room(inst.targetContext,false)
         try{
-            val answer=FutureTask<String>{a.host(host){b.join(guest)}}
+            val answer=FutureTask<String>{a.host(host){
+                val contender=Room(inst.targetContext,true)
+                try{
+                    try{b.host(contender,true){error("duplicate owner")};error("duplicate owner")}
+                    catch(_:ShortRoom.Occupied){b.join(guest)}
+                }finally{contender.close()}
+            }}
             Thread(answer).start()
             check(answer.get(55,java.util.concurrent.TimeUnit.SECONDS).isNotEmpty())
             check(a.checkDigits.length==4 && a.checkDigits==b.checkDigits)

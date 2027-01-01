@@ -44,7 +44,7 @@ internal class RoomPlayer(private val context:Context):Playback{
     suspend fun probe(uri:Uri?,movie:RemoteMovie?)=if(movie==null)probeVideo(context,requireNotNull(uri))
         else withContext(Dispatchers.IO){
             val bytes=ByteArray(65536)
-            videoProbe(bytes,movie.readAt(0,bytes,0,bytes.size))
+            dev.cxr.arc.stereoRoute(context,videoProbe(bytes,movie.readAt(0,bytes,0,bytes.size)))
         }
     suspend fun open(surface:Surface,uri:Uri?,movie:RemoteMovie?,source:dev.cxr.arc.VideoProbe,prepared:(Int,Int)->Unit,
         buffer:(Boolean)->Unit,ended:()->Unit,failed:(Exception)->Unit){

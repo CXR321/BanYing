@@ -21,6 +21,11 @@ class LibraryMoveTest {
     Thread.sleep(1800)
     lateinit var send:(Int,Float,Float)->Unit
     val mover=checkNotNull(h.sideLibrary).mover
+    if(mover.window){
+        check(web.isAttachedToWindow&&web.width>0&&web.height>0)
+        check(!mover.held)
+        return
+    }
     val original=mover.location
     inst.runOnMainSync{
         val root=generateSequence<android.view.View>(web){it.parent as? android.view.View}

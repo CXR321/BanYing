@@ -125,6 +125,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
     internal val mover=dev.cxr.arc.LibraryMover()
     val captions=Captions(host)
     val web=WebView(host)
+    internal fun foldLibrary(){fold?.invoke()}
     fun openCaptions(){
         web.postDelayed({if(!disposed)web.evaluateJavascript("window.captionMenu?.()",null)},300)
     }
@@ -139,6 +140,11 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
     private var sending=false
     private var disposed=false
     private var fileBase=0
+    private var playingKey=""
+    fun nowPlaying(key:String?){
+        playingKey=key.orEmpty()
+        if(!disposed)web.evaluateJavascript("window.setPlaying?.("+JSONObject.quote(playingKey)+")",null)
+    }
     fun changed(id:Int){
         if(disposed || id==base)return
         base=id;sending=false
@@ -433,6 +439,7 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
         web.settings.apply{javaScriptEnabled=true;domStorageEnabled=true;allowFileAccess=false;allowContentAccess=false}
         web.webViewClient=object:WebViewClient(){
             override fun onPageFinished(view:WebView,url:String){
+                if(spatial)nowPlaying(playingKey)
                 if(host is Home)view.evaluateJavascript("window.inRoom="+(dev.cxr.duo.Room.active?.connected==true),null)
             }
             override fun shouldOverrideUrlLoading(view:WebView,r:WebResourceRequest)=true
