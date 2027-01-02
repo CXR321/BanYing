@@ -20,6 +20,7 @@ internal fun SpatialAppScope.libraryContainer(){
         val side=owner
         if(side!=null)key(side){
             DisposableEffect(side){
+                side.mover.fallback=false
                 side.mover.window=true
                 android.util.Log.i("FilmWindow","system window attached")
                 onDispose{
@@ -30,6 +31,7 @@ internal fun SpatialAppScope.libraryContainer(){
             AndroidView(factory={ctx->android.widget.FrameLayout(ctx)},modifier=Modifier.fillMaxSize(),update={frame->
                 if(side.web.parent!==frame){
                     (side.web.parent as? android.view.ViewGroup)?.removeView(side.web)
+                    side.web.setLayerType(android.view.View.LAYER_TYPE_NONE,null)
                     frame.addView(side.web)
                 }
             },onRelease={it.removeAllViews()})
@@ -38,14 +40,22 @@ internal fun SpatialAppScope.libraryContainer(){
 }
 @Composable internal fun ManageLibrary(side:LibraryWindow,open:Boolean){
     val nav=LocalSpatialNavigator.current
+    // Attach the WebView only once. Older runtimes may never mount the system window.
+    LaunchedEffect(side,open,nav){
+        if(open){
+            kotlinx.coroutines.delay(1200)
+            if(owner===side && !side.mover.window)side.mover.fallback=true
+        }
+    }
     DisposableEffect(side,open,nav){
         if(open){
             owner=side
-            runCatching{nav.openWindowContainer(LibraryId)}.onFailure{android.util.Log.w("FilmWindow","fallback",it)}
+            runCatching{nav.openWindowContainer(LibraryId)}.onFailure{side.mover.fallback=true; android.util.Log.w("FilmWindow","fallback",it)}
         }
         onDispose{
             if(owner===side){
                 owner=null
+                side.mover.fallback=false
                 runCatching{nav.closeWindowContainer(LibraryId)}
                 side.mover.window=false
             }

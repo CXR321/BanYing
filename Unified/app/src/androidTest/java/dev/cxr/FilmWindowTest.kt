@@ -37,6 +37,7 @@ class FilmWindowTest {
     inst.runOnMainSync{h.command?.invoke("list")}
     Thread.sleep(1500)
     check(h.sideLibrary?.mover?.window==true&&room.connected)
+    inst.runOnMainSync{check(web.isHardwareAccelerated && web.layerType!=android.view.View.LAYER_TYPE_SOFTWARE)}
     js("navigateTab(7)")
     waitFor("peerView?.rows?.length>=16")
     repeat(6){js("scrollTo(0,document.body.scrollHeight)");Thread.sleep(450)}

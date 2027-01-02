@@ -242,10 +242,10 @@ fun Cinema() {
     var hallAnchor by remember { mutableStateOf<Entity?>(null) }
     var offset by remember { mutableFloatStateOf(1f) }
     var headPitch by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(sideOpen,side.mover.window,sideEntity,gripEntity,sideWidth,base,offset){
+    LaunchedEffect(sideOpen,side.mover.fallback,sideEntity,gripEntity,sideWidth,base,offset){
         val panel=sideEntity ?: return@LaunchedEffect
         val grip=gripEntity?:return@LaunchedEffect
-        if(!sideOpen || side.mover.window || base==null){
+        if(!sideOpen || !side.mover.fallback || base==null){
             side.mover.end()
             grip.enabled=false;panel.enabled=false
             return@LaunchedEffect

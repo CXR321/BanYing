@@ -313,10 +313,10 @@ async function refresh(force=false){
   let local=await api('local'),files=JSON.stringify(local.files)
   paired=local.paired
   const ready=!!local.ready
-  if(ready!==linked&&local.ready!=null){linked=ready;if(ready){checking=true;draw()}}
+  if(ready!==linked&&local.ready!=null){linked=ready;if(ready&&!checking){checking=true;draw()}}
   if(!paired){version=0;linked=false;cache=[];localStorage.removeItem("catalog");checking=false}
   if(first){
-   if(!cache.length||local.files.length||!paired)group(local.files)
+   if(local.files.length||!paired)group(local.files)
    lastFiles=files;first=false
   }
   let connected=false,rebuild=false,jobChange=false
@@ -934,7 +934,8 @@ function peerRequest(params,epoch){
 async function peerExchange(params,epoch){
  const start=await api('peer',params)
  for(let n=0;n<(params.mode==='play'?120:24);n++){
-  await new Promise(r=>setTimeout(r,n<6?130:350))
+  // Local peers often reply within a frame. Keep the long WAN retry window.
+  await new Promise(r=>setTimeout(r,n===0?30:n===1?70:n<6?130:350))
   if(epoch!==peerEpoch||(params.mode==='play'?!d.open:tab!==7))return
   const v=await api('peer')
   if(v.response){

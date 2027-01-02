@@ -433,8 +433,6 @@ class LibraryWindow(private val host:Activity,private val room:dev.cxr.duo.Room?
         show(uri)
     }
     init{
-        // PICO attachment panels do not composite the hardware WebView layer.
-        if(spatial)web.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE,null)
         web.setBackgroundColor(0xff101015.toInt())
         web.settings.apply{javaScriptEnabled=true;domStorageEnabled=true;allowFileAccess=false;allowContentAccess=false}
         web.webViewClient=object:WebViewClient(){

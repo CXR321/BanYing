@@ -26,6 +26,7 @@ internal data class LibraryLocation(val yaw:Float=libraryYaw,val pitch:Float?=nu
 
 // Only the grab strip owns this state. Never write it to room or screen settings.
 internal class LibraryMover {
+    var fallback by mutableStateOf(false)
     var window by mutableStateOf(false)
     var location by mutableStateOf(LibraryLocation())
         private set
@@ -64,7 +65,8 @@ internal class LibraryMover {
 internal fun FloatingLibrary(side:LibraryWindow,mover:LibraryMover){
     // PICO caps this attachment at 720 dp. Keep the full WebView height.
     Column(Modifier.size(1000.dp,720.dp),horizontalAlignment=Alignment.CenterHorizontally){
-        if(!mover.window)AndroidView(factory={
+        if(mover.fallback)AndroidView(factory={
+            side.web.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE,null)
             (side.web.parent as? android.view.ViewGroup)?.removeView(side.web)
             side.web
         },modifier=Modifier.size(1000.dp,680.dp))
